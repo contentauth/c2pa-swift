@@ -52,14 +52,16 @@ by project committers. Read [GitHub's pull request documentation](https://help.g
 for more information on sending pull requests.
 
 Code submissions will need to pass all automated tests in place at the time of submission.
-These include such things as Rust code format, Clippy/lint checks, and unit test coverage.
+These include SwiftLint and the library test suites.
 
-We encourage you to raise an issue in GitHub before starting work on a major addition to the crate.
+We encourage you to raise an issue in GitHub before starting work on a major addition to the library.
 This will give us an opportunity to discuss API design and avoid duplicate efforts.
 
-### Pull request titles
+### Pull request titles and the changelog
 
-Titles of pull requests that target a long-lived branch such as _main_ or a release-specific branch should follow [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/#specification). This means that the first word of the pull request title should be one of the following:
+Pull requests are squash-merged, so the title of a pull request that targets a long-lived branch such as _main_ or a release-specific branch becomes the commit subject, and the commit subject becomes a line in [CHANGELOG.md](CHANGELOG.md) when the next release is made. Write the title for someone reading the changelog to decide whether to upgrade.
+
+Titles follow [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/#specification). The first word of the title is one of the following types, in lowercase:
 
   * `build`
   * `chore`
@@ -73,19 +75,42 @@ Titles of pull requests that target a long-lived branch such as _main_ or a rele
   * `style`
   * `test`
 
-Optionally, but preferred, a scope can be added in parentheses after the type. The scope should be the name of the module or component that the commit affects. For example, `feat(api): Introduce a new API to validate 1.0 claims`.
+Optionally, but preferred, a scope can be added in parentheses after the type. The scope should be the name of the module or component that the commit affects, such as `builder`, `reader`, `signer`, `context` or `manifest`. The subject after the colon is in the imperative mood and has no trailing period. For example, `feat(reader): add crJSON output`.
 
 If more detail is warranted, add a blank line and then continue with sentences (these sentences should be punctuated as such) and paragraphs as needed to provide that detail. There is no need to word-wrap this message.
 
-For example:
+#### Breaking changes
+
+A change that makes code using the library stop compiling or behave differently is breaking: a removed or renamed API, a new required parameter, a stricter type such as a `@Sendable` closure, a raised toolchain, platform or dependency floor, or a c2pa-rs update that changes what signing or reading accepts. Mark it with `!` after the type or scope, and say what breaks in a `BREAKING CHANGE:` paragraph in the squash commit body:
 
 ```text
-feat(api): Introduce a new API to validate 1.0 claims
+feat(builder)!: sign through the context's signer
 
-Repurpose existing v2 API for 0.8 compatibility (read: no validation) mode.
+BREAKING CHANGE: Builder.signDataHashedEmbeddable(signer:dataHash:format:asset:) is removed. Set the signer on the C2PAContext and call signEmbeddable(format:).
 ```
 
-The conventional commit message requirement does not apply to individual commits within a pull request, provided that those commits will be squashed when the PR is merged and the resulting squash commit does follow the conventional commit requirement. This may require the person merging the PR to verify the commit message syntax when performing the squash merge.
+Either marker puts `[**breaking**]` in front of the changelog line, and a breaking change bumps the minor version until 1.0.0.
+
+#### How titles become changelog lines
+
+The release workflow generates each release's section of the changelog with [git-cliff](https://git-cliff.org) (configured in `cliff.toml`) from the commits since the previous release, grouped by type:
+
+| Type | Changelog group |
+| --- | --- |
+| `feat` | Added |
+| `fix` | Fixed |
+| `docs` | Documented |
+| `chore` that updates c2pa-rs | Updated dependencies |
+| any other `chore`, unless breaking | left out |
+| anything else | Other |
+
+The section also names the c2pa-rs version the release pins, from `C2PA_VERSION` in `Configurations/Base.xcconfig`. The same text becomes the GitHub release notes, which cannot be edited once a release is published.
+
+#### Hand-written notes
+
+Do not add the per-change lines to `CHANGELOG.md` yourself; they are generated. When a change needs more than one line to explain, chiefly a breaking change that needs migration steps, add a note under `## [Unreleased]` in `CHANGELOG.md` in the same pull request, under an `### Upgrading` heading. The release moves those notes into its section, above the generated lines.
+
+The conventional commit requirement does not apply to individual commits within a pull request, provided that those commits will be squashed when the PR is merged and the resulting squash commit does follow the conventional commit requirement. This may require the person merging the PR to verify the commit message syntax, including the `!` for a breaking change, when performing the squash merge.
 
 TIP: For single-commit PRs, ensure the commit message conforms to the conventional commit requirement, since by default that will also be the title of the PR.
 

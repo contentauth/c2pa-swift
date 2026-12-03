@@ -15,6 +15,8 @@ C2PA Swift offers:
 - Comprehensive test suite with example application
 - Hardware-backed signing with Secure Enclave (iOS devices, Apple Silicon Macs)
 
+What changed in each release, including the c2pa-rs version it pins, is in [CHANGELOG.md](CHANGELOG.md).
+
 For information on contributing to the project, see [Project contributions](https://github.com/contentauth/c2pa-swift/tree/main/docs/project-contributions.md).
 
 ## API documentation

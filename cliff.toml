@@ -1,0 +1,77 @@
+# git-cliff configuration for CHANGELOG.md, modelled on the release-plz
+# changelog template and commit parsers of contentauth/c2pa-rs, so the two
+# changelogs read alike.
+#
+# Not run on its own: .github/scripts/release-changelog.sh runs it at release
+# time with `--unreleased --tag <version> --strip all` and supplies two
+# environment variables the template reads:
+#   C2PA_VERSION     the c2pa-rs version the release pins, e.g. v0.92.2
+#   CHANGELOG_NOTES  the hand-written notes from the [Unreleased] section,
+#                    placed above the generated groups (may be empty)
+
+[changelog]
+body = """
+{%- set c2pa = get_env(name="C2PA_VERSION") -%}
+{%- set notes = get_env(name="CHANGELOG_NOTES", default="") -%}
+## [{{ version | trim_start_matches(pat="v") }}]\
+{%- if previous.version %}(https://github.com/contentauth/c2pa-swift/compare/{{ previous.version }}...{{ version }}){% endif %}
+_{{ timestamp | date(format="%d %B %Y") }}_
+
+Pins [c2pa-rs {{ c2pa }}](https://github.com/contentauth/c2pa-rs/releases/tag/c2pa-{{ c2pa }}).
+{% if notes %}
+{{ notes }}
+{% endif %}
+{%- for group, commits in commits | group_by(attribute="group") %}
+{%- if group != "chore" %}
+### {{ group | upper_first }}
+
+{% for commit in commits -%}
+* {% if commit.scope %}*({{ commit.scope }})* {% endif %}\
+{%- if commit.breaking %}[**breaking**] {% endif %}\
+{{ commit.message | split(pat="\n") | first | trim | upper_first }}
+{% endfor %}
+{%- endif %}
+{%- endfor %}
+"""
+trim = false
+
+[git]
+conventional_commits = true
+# Subjects that are not Conventional Commits still appear, under Other.
+filter_unconventional = false
+split_commits = false
+# Only stable tags bound a release, so a pre-release never takes commits
+# away from the release that follows it.
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+protect_breaking_commits = true
+filter_commits = false
+sort_commits = "oldest"
+
+commit_preprocessors = [
+  # Squash merges end with the PR number; link it the way c2pa-rs does.
+  { pattern = '\(#(\d+)\)', replace = "([#${1}](https://github.com/contentauth/c2pa-swift/pull/${1}))" },
+]
+
+# Matched in order against the whole subject. Types are matched without
+# regard to case, because history on main has `Feat:` and `Fix:`.
+commit_parsers = [
+  # The release workflow's own commit.
+  { message = '^Update Package\.swift for release', skip = true },
+  # A c2pa-rs bump is what consumers most need to see, so it is kept even
+  # though other chores are left out.
+  { message = '(?i)^(chore|update)(\(.*\))?!?:.*c2pa-rs', group = "updated dependencies" },
+  { message = '(?i)^feat', group = "added" },
+  { message = '(?i)^changed', group = "changed" },
+  { message = '(?i)^deprecated', group = "deprecated" },
+  { message = '(?i)^fix', group = "fixed" },
+  { message = '(?i)^security', group = "security" },
+  { message = '(?i)^update', group = "updated dependencies" },
+  { message = '(?i)^doc', group = "documented" },
+  # A breaking chore (a raised toolchain or dependency floor) must not be
+  # left out with the others, whether it is marked with `!` or only with a
+  # BREAKING CHANGE footer. Every typed group above keeps its own breaking
+  # commits, so only chores and untyped subjects reach this rule.
+  { field = "breaking", pattern = "true", group = "other" },
+  { message = '(?i)^chore', group = "chore" },
+  { message = '^.*', group = "other" },
+]
