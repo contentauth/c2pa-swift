@@ -17,6 +17,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # The changelog is generated from the commits since the last tag.
+          fetch-depth: 0
 
       - name: Validate version format
         run: make validate-version VERSION="${{ github.event.inputs.version }}"
@@ -69,6 +72,58 @@ jobs:
           # Show the updated file
           cat ./Package.swift
 
+      # Writes the release's CHANGELOG.md section, which is also the release
+      # notes. A pre-release leaves CHANGELOG.md as it is.
+      - name: Write the changelog section
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          # Run through pipx rather than installed, so the step does not
+          # depend on pipx's bin directory being on PATH.
+          GIT_CLIFF: pipx run --spec git-cliff==2.14.2 git-cliff
+        run: |
+          .github/scripts/release-changelog.sh "$VERSION" "$RUNNER_TEMP/changelog-section.md"
+          cat "$RUNNER_TEMP/changelog-section.md"
+
+      - name: Write release notes
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          {
+            cat "$RUNNER_TEMP/changelog-section.md"
+            cat <<EOF
+
+          ## Supported Platforms
+
+          - iOS 16.0+
+          - macOS 14.0+
+
+          ## Swift Package Manager Integration
+
+          To use this release as a Swift Package, you have two options:
+
+          ### Option 1: Use the repository as a package dependency
+
+          \`\`\`swift
+          .package(url: "https://github.com/${REPOSITORY}.git", exact: "${VERSION}")
+          \`\`\`
+
+          ### Option 2: Reference the binary directly
+
+          \`\`\`swift
+          .binaryTarget(
+              name: "C2PAC",
+              url: "https://github.com/${REPOSITORY}/releases/download/${VERSION}/C2PAC.xcframework.zip",
+              checksum: "${CHECKSUM}"
+          )
+          \`\`\`
+
+          ## Installation
+
+          See the README.md for detailed integration instructions.
+          EOF
+          } > "$RUNNER_TEMP/release-notes.md"
+
       # Committed with Package.swift, so publish-docs below builds the new
       # release as the default. Pre-releases stay out of the version list.
       - name: Add release to versioned documentation
@@ -88,7 +143,7 @@ jobs:
 
       - name: Commit changes
         run: |
-          git add ./Package.swift
+          git add ./Package.swift CHANGELOG.md
           git commit -m "Update Package.swift for release ${{ github.event.inputs.version }}"
 
       - name: Push changes
@@ -108,37 +163,7 @@ jobs:
           files: |
             output/C2PAC.xcframework.zip
             output/C2PA-Swift-Package.zip
-          body: |
-            # C2PA Swift Release ${{ github.event.inputs.version }}
-
-            ## Supported Platforms
-
-            - iOS 16.0+
-            - macOS 14.0+
-
-            ## Swift Package Manager Integration
-
-            To use this release as a Swift Package, you have two options:
-
-            ### Option 1: Use the repository as a package dependency
-
-            ```swift
-            .package(url: "https://github.com/${{ github.repository }}.git", exact: "${{ github.event.inputs.version }}")
-            ```
-
-            ### Option 2: Reference the binary directly
-
-            ```swift
-            .binaryTarget(
-                name: "C2PAC",
-                url: "https://github.com/${{ github.repository }}/releases/download/${{ github.event.inputs.version }}/C2PAC.xcframework.zip",
-                checksum: "${{ env.CHECKSUM }}"
-            )
-            ```
-
-            ## Installation
-
-            See the README.md for detailed integration instructions.
+          body_path: ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

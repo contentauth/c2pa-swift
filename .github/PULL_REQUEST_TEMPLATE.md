@@ -6,7 +6,7 @@
 
 - [ ] Bug fix (non-breaking change which fixes an issue)
 - [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to change)
+- [ ] Breaking change (fix or feature that would cause existing functionality to change; the title has `!`, and migration notes are added under `[Unreleased]` in CHANGELOG.md)
 
 ## Checklist
 - [ ] All applicable changes have been documented
