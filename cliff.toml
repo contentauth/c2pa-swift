@@ -58,8 +58,11 @@ commit_parsers = [
   # The release workflow's own commit.
   { message = '^Update Package\.swift for release', skip = true },
   # A c2pa-rs bump is what consumers most need to see, so it is kept even
-  # though other chores are left out.
-  { message = '(?i)^(chore|update)(\(.*\))?!?:.*c2pa-rs', group = "updated dependencies" },
+  # though other chores are left out. Bumps have been titled `chore: track`
+  # and `chore: update ... to`; an untyped `Update ...` falls to the
+  # `^update` rule below. The version after `c2pa-rs` is what marks a bump,
+  # so a chore that only mentions c2pa-rs is still left out.
+  { message = '(?i)^(chore|build|update)(\(.*\))?!?:.*c2pa-rs (to )?v?[0-9]', group = "updated dependencies" },
   { message = '(?i)^feat', group = "added" },
   { message = '(?i)^changed', group = "changed" },
   { message = '(?i)^deprecated', group = "deprecated" },

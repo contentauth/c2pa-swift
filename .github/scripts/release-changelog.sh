@@ -52,14 +52,31 @@ fi
 c2pa_version=$(sed -n 's/^[[:space:]]*C2PA_VERSION[[:space:]]*=[[:space:]]*\(v[^[:space:]]*\).*$/\1/p' "$xcconfig" 2>/dev/null | head -1)
 [ -n "$c2pa_version" ] || die "no C2PA_VERSION in ${xcconfig}"
 
-# The hand-written notes: whatever sits under [Unreleased] apart from HTML
-# comments (the guidance comment), with blank lines trimmed at both ends.
-notes=$(awk '
+# The guidance is the first HTML comment block under [Unreleased] that is not
+# inside a code fence. Any other line there is a note, a comment included: an
+# XML example in an Upgrading note can hold one, and it belongs to the note.
+# Both awk passes below start with this function and call it on each line
+# under [Unreleased], in order.
+is_guidance_awk='
+  function is_guidance(line) {
+    if (guide_open) {
+      if (line ~ /-->/) { guide_open = 0; guide_done = 1 }
+      return 1
+    }
+    if (line ~ /^[[:space:]]*(```|~~~)/) { fence = !fence; return 0 }
+    if (fence || guide_done || line !~ /^[[:space:]]*<!--/) return 0
+    if (line ~ /-->/) guide_done = 1; else guide_open = 1
+    return 1
+  }
+'
+
+# The hand-written notes: whatever sits under [Unreleased] apart from the
+# guidance, with blank lines trimmed at both ends.
+notes=$(awk "$is_guidance_awk"'
   /^## \[Unreleased\]$/ { inside = 1; next }
   inside && /^## \[/    { exit }
   !inside               { next }
-  comment               { if (/-->/) comment = 0; next }
-  /^[[:space:]]*<!--/   { if (!/-->/) comment = 1; next }
+  is_guidance($0)       { next }
   { lines[++n] = $0 }
   END {
     first = 1; while (first <= n && lines[first] ~ /^[[:space:]]*$/) first++
@@ -86,10 +103,10 @@ if [ "$prerelease" = true ]; then
   exit 0
 fi
 
-# Everything down to [Unreleased], the comments kept from it (the guidance),
-# the new section, then every older release section unchanged.
+# Everything down to [Unreleased], the guidance kept from it, the new
+# section, then every older release section unchanged.
 tmp=$(mktemp)
-awk -v section_file="$notes_out" '
+awk -v section_file="$notes_out" "$is_guidance_awk"'
   function flush(trailing,   i, line) {
     print ""
     if (k > 0) { for (i = 1; i <= k; i++) print kept[i]; print "" }
@@ -99,10 +116,7 @@ awk -v section_file="$notes_out" '
   }
   /^## \[Unreleased\]$/ { print; inside = 1; next }
   inside && /^## \[/    { flush(1) }
-  inside {
-    if (comment || /^[[:space:]]*<!--/) { kept[++k] = $0; comment = !/-->/ }
-    next
-  }
+  inside { if (is_guidance($0)) kept[++k] = $0; next }
   { print }
   END { if (inside) flush(0) }
 ' "$changelog" > "$tmp"
