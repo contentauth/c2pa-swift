@@ -100,9 +100,11 @@ if [ -n "$previous_pin" ] && [ "$previous_pin" != "$c2pa_version" ]; then
   pin_moved=true
 fi
 
-# The guidance is the first HTML comment block under [Unreleased] that is not
-# inside a code fence. Any other line there is a note, a comment included: an
-# XML example in an Upgrading note can hold one, and it belongs to the note.
+# The guidance is the HTML comment under [Unreleased], outside any code fence,
+# that starts "<!-- Hand-written notes for the next release": it is told
+# apart by its text, since notes can sit above it. Any other line there is a
+# note, a comment included: an XML example in an Upgrading note can hold one,
+# and a note can carry a comment for reviewers; both belong to the notes.
 # Both awk passes below start with this function and call it on each line
 # under [Unreleased], in order.
 is_guidance_awk='
@@ -112,7 +114,7 @@ is_guidance_awk='
       return 1
     }
     if (line ~ /^[[:space:]]*(```|~~~)/) { fence = !fence; return 0 }
-    if (fence || guide_done || line !~ /^[[:space:]]*<!--/) return 0
+    if (fence || guide_done || line !~ /^[[:space:]]*<!-- Hand-written notes for the next release/) return 0
     if (line ~ /-->/) guide_done = 1; else guide_open = 1
     return 1
   }
@@ -135,7 +137,8 @@ notes=$(awk "$is_guidance_awk"'
 
 # A release that moves the pin says what consumers get from the new c2pa-rs:
 # the notes must hold a summary under this heading, a line that is neither
-# blank nor a comment before the subsection ends. The subsection ends at the
+# blank nor inside a comment before the subsection ends (a fenced example
+# in a comment is hidden when the notes are rendered, so it does not count). The subsection ends at the
 # next heading of level 3 or above that is not inside a code fence, so a
 # #### heading or a "# comment" line in a fenced example belongs to it.
 summary_heading='### Changes from c2pa-rs'
@@ -143,10 +146,10 @@ if [ "$pin_moved" = true ]; then
   has_summary=$(awk -v heading="$summary_heading" '
     $0 == heading                    { inside = 1; next }
     !inside                          { next }
-    /^[[:space:]]*(```|~~~)/         { print "yes"; exit }
-    /^(#|##|###)[ \t]/               { exit }
     comment                          { if (/-->/) comment = 0; next }
     /^[[:space:]]*<!--/              { if (!/-->/) comment = 1; next }
+    /^[[:space:]]*(```|~~~)/         { print "yes"; exit }
+    /^(#|##|###)[ \t]/               { exit }
     /[^[:space:]]/                   { print "yes"; exit }
   ' <<< "$notes")
   if [ "$has_summary" != yes ]; then

@@ -136,7 +136,7 @@ if run v0.1.1 notes.md; then
   check "1 chore left out" absent Tidy $n
   check "1 chore mentioning c2pa-rs left out" absent 'modelled on c2pa-rs' $n
   check "1 release commits skipped" absent 'Package.swift' $n
-  check "1 CI: under Other" grep -q 'Bump actions' "$(awk '/^### Other/ { f = 1 } f' $n > "$work/other"; echo "$work/other")"
+  check "1 CI: under Other" grep -q 'Bump actions' "$(awk '/^### Other/ { f = 1; next } /^### / { f = 0 } f' $n > "$work/other"; echo "$work/other")"
   check "1 notes carried" grep -qx '\* Do the thing\.' $n
   check "1 Unreleased left with the guidance only" test "$(unreleased)" = "
 $guidance"
@@ -149,14 +149,18 @@ fi
 # 2: a version that is already in CHANGELOG.md.
 if run v0.1.1 n2.md; then bad "2 duplicate accepted"; else check "2 duplicate" err_has "already has a section"; fi
 
-# 3: a pre-release leaves CHANGELOG.md alone.
+# 3: a pre-release leaves CHANGELOG.md, and the notes in it, alone.
 mkrepo "C2PA_VERSION = v0.92.2"
 c "fix: x (#1)"
+notes "### Upgrading
+
+* Pre-release note."
 before="$(cat CHANGELOG.md)"
 if run v0.1.1-beta.1 n.md; then
   check "3 pre-release leaves CHANGELOG.md" test "$(cat CHANGELOG.md)" = "$before"
   check "3 pre-release notes" grep -q '^## \[0.1.1-beta.1\]' n.md
-  check "3 no notes block" absent Upgrading n.md
+  check "3 pre-release carries the notes" grep -qx '\* Pre-release note\.' n.md
+  check "3 notes still under Unreleased for the release" test "$(unreleased | grep -c 'Pre-release note')" = 1
 else
   bad "3 run: $(cat "$work/err")"
 fi
@@ -448,6 +452,34 @@ if run v0.2.0 n.md; then
   bad "36 changelog without the new pin's section accepted"
 else
   check "36 changelog without the new pin's section refused" err_has "no section for 0.92.3"
+fi
+
+# 39: a fenced example inside a comment under the summary heading is not a
+# summary: the comment is hidden when the notes are rendered.
+mkrepo "C2PA_VERSION = v0.92.0"
+bump v0.92.2
+c "fix: x (#1)"
+notes '### Changes from c2pa-rs
+
+<!-- TODO summarise, for example:
+```markdown
+* thing
+```
+-->'
+if run v0.1.1 n.md; then bad "39 fenced example in a comment accepted as a summary"; else check "39 fenced example in a comment refused" err_has "$summary_error"; fi
+
+# 40: a bare comment in notes written above the guidance is a note, and the
+# guidance stays in [Unreleased].
+mkrepo "C2PA_VERSION = v0.92.2"
+c "fix: x (#1)"
+awk '{ print } /^## \[Unreleased\]$/ { print ""; print "### Upgrading"; print ""; print "<!-- reviewers: see the migration PR -->"; print "* Do X." }' CHANGELOG.md > CHANGELOG.md.new && mv CHANGELOG.md.new CHANGELOG.md
+if run v0.1.1 n.md; then
+  check "40 note comment above the guidance kept in the notes" grep -qxF '<!-- reviewers: see the migration PR -->' n.md
+  check "40 guidance not in the notes" absent 'Hand-written notes' n.md
+  check "40 Unreleased left with the guidance only" test "$(unreleased)" = "
+$guidance"
+else
+  bad "40 run: $(cat "$work/err")"
 fi
 
 # 38: the release notes are the section followed by the install text.
