@@ -9,8 +9,9 @@
 #
 # When the pin differs from the one the last stable release was made with,
 # the notes must summarise the c2pa-rs change under "### Changes from
-# c2pa-rs", and the pin line names the previous version. A shallow checkout
-# fails, since the last release cannot be found in it.
+# c2pa-rs", the pin line names the previous version, and the c2pa-rs
+# changelog entries for the move (c2pa-rs-changes.sh) go below the summary.
+# A shallow checkout fails, since the last release cannot be found in it.
 #
 # A stable version (vX.Y.Z) also rewrites CHANGELOG.md: the new section goes
 # under [Unreleased], whose hand-written notes move into it, leaving
@@ -26,7 +27,8 @@
 # Exit codes:
 #   0  the notes file is written (and CHANGELOG.md, for a stable version)
 #   1  usage error, no C2PA_VERSION or a release-candidate one, a lower pin
-#      than the last release's, a moved pin with no summary, a shallow
+#      than the last release's, a moved pin with no summary or whose c2pa-rs
+#      changelogs cannot be read, a shallow
 #      checkout, no [Unreleased] section, the version is already in
 #      CHANGELOG.md, or there is nothing to release
 set -euo pipefail
@@ -149,6 +151,26 @@ if [ "$pin_moved" = true ]; then
   ' <<< "$notes")
   if [ "$has_summary" != yes ]; then
     die "C2PA_VERSION moved from ${previous_pin} to ${c2pa_version}; write a summary under '${summary_heading}' in [Unreleased]"
+  fi
+
+  # Below the summary go the c2pa-rs entries for the move, at the end of the
+  # summary's subsection, where the check above ends it.
+  extract=$(mktemp)
+  trap 'rm -f "$extract"' EXIT
+  "$(dirname "$0")/c2pa-rs-changes.sh" "$previous_pin" "$c2pa_version" > "$extract" \
+    || die "could not list the c2pa-rs changes from ${previous_pin} to ${c2pa_version}"
+  if [ -s "$extract" ]; then
+    notes=$(awk -v heading="$summary_heading" -v extract="$extract" '
+      function insert(   line) {
+        while ((getline line < extract) > 0) print line
+        done = 1
+      }
+      $0 == heading { inside = 1; print; next }
+      inside && !done && /^[[:space:]]*(```|~~~)/ { fence = !fence; print; next }
+      inside && !done && !fence && /^(#|##|###)[ \t]/ { insert(); print ""; print; next }
+      { print }
+      END { if (inside && !done) { print ""; insert() } }
+    ' <<< "$notes")
   fi
 fi
 

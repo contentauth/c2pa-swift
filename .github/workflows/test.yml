@@ -266,7 +266,7 @@ jobs:
 
       - name: Check the scripts with shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck .github/scripts/release-changelog.sh .github/scripts/tests/release-changelog-test.sh
+        run: shellcheck .github/scripts/release-changelog.sh .github/scripts/c2pa-rs-changes.sh .github/scripts/tests/release-changelog-test.sh
 
       # The tests build their own repositories, so this checkout needs no history.
       - name: Test the changelog script

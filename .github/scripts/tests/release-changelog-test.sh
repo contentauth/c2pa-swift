@@ -321,5 +321,134 @@ notes '### Changes from c2pa-rs
 ```'
 if run v0.1.1 n.md; then ok "37 fenced-only summary accepted"; else bad "37 fenced-only summary refused: $(cat "$work/err")"; fi
 
+# 23 to 36: the c2pa-rs entries added for a moved pin, from the fixtures.
+# moved_repo <from> <to>: a release moving the pin, with a summary followed by
+# another subsection.
+moved_repo() {
+  mkrepo "C2PA_VERSION = $1"
+  bump "$2"
+  c "fix: x (#1)"
+  notes "### Changes from c2pa-rs
+
+Summary line.
+
+### Upgrading
+
+* Do X."
+}
+# line_of <fixed text> <file>: the number of the first line holding the text.
+line_of() { grep -nF -- "$1" "$2" | head -1 | cut -d: -f1; }
+# in_order <file> <text>...: the texts appear in this order.
+in_order() {
+  local file="$1" prev=0 at
+  shift
+  for t in "$@"; do
+    at="$(line_of "$t" "$file")"
+    [ -n "$at" ] && [ "$at" -gt "$prev" ] || return 1
+    prev="$at"
+  done
+}
+
+moved_repo v0.91.7 v0.92.2
+if run v0.1.1 n.md; then
+  check "23 extract placed under the summary, before the next subsection" in_order n.md 'Summary line.' '<details>' '</details>' '### Upgrading'
+  check "23 extract summary" grep -qx '<summary>c2pa-rs changes from v0.91.7 to v0.92.2</summary>' n.md
+  check "24 versions newest first" test "$(grep -o '^\[0\.[0-9.]*\]' n.md | tr '\n' ' ')" = '[0.92.2] [0.92.1] [0.92.0] [0.91.10] '
+  check "24 release candidate left out" absent 'Only in the release candidate' n.md
+  check "24 version with only dropped groups left out" absent -F '[0.91.9](' n.md
+  check "24 previous pin's own version left out" absent 'Already released with the previous pin' n.md
+  check "25 Documented and Other left out" absent -e 'Only documentation here' -e 'Fix miri errors' n.md
+  check "25 breaking entry under Other kept" grep -qF 'Remove the legacy trust path' n.md
+  # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+  check "25 continuation line kept with its entry" test "$(awk '/^\* Signing C2PA v1 claims/ { getline; print; exit }' n.md)" = '  scheduled for mid-January 2027. Omit `claim_version` to sign v2 claims. ([#2990](https://github.com/contentauth/c2pa-rs/pull/2990))'
+  check "25 C API breaking changes kept" grep -qF 'C functions deprecated in 0.91 are removed' n.md
+  check "25 C API breaking note kept" grep -qxF '> [!NOTE]' n.md
+  check "25 Rust API breaking changes left out" absent 'Settings and trust configuration must be passed' n.md
+  check "26 a PR in both changelogs listed once" test "$(grep -c 'Staple OCSP responses' n.md)" = 1
+  check "26 the backport of an in-range PR left out" absent '(backport #2758)' n.md
+  check "27 a backport of an out-of-range PR kept" grep -qF '(backport #3091)' n.md
+  check "28 C API-only version links its compare URL" grep -qxF '[0.91.10](https://github.com/contentauth/c2pa-rs/compare/c2pa-c-ffi-v0.91.9...c2pa-c-ffi-v0.91.10)' n.md
+  check "32 relative link in c2pa-rs made absolute at the new pin" grep -qF '[timeout guide](https://github.com/contentauth/c2pa-rs/blob/c2pa-v0.92.2/docs/timeouts.md)' n.md
+  check "32 relative link in the C API changelog made absolute at the new pin" grep -qF '[C API guide](https://github.com/contentauth/c2pa-rs/blob/c2pa-v0.92.2/c2pa_c_ffi/docs/usage.md)' n.md
+  check "33 build, lint, test and tooling entries left out" absent -e 'Clippy' -e 'release-plz' -e 'dbg!' -e 'Emscripten' -e 'Wasm32' -e 'Cargo 1.100' -e 'Refactor is_zero' -e 'log::debug!' -e 'intra-doc' n.md
+  check "33 an entry that only contains 'test' as part of a word kept" grep -qF 'Use time-stamp genTime as attested time' n.md
+  check "33 an entry naming headers in another sense kept" grep -qF 'Send signer TSA headers' n.md
+  check "33 a breaking entry kept even when it reads like noise" grep -qF 'Drop the test-only signer' n.md
+  check "33 a feature that also adds a test kept" grep -qF 'Add cawg.metadata label and test.' n.md
+  check "33 an entry naming trust 1.x kept" grep -qF 'Read trust 1.1 lists from settings' n.md
+  check "31 extract in the new CHANGELOG.md section" test "$(awk '/^## \[0.1.1\]/ { f = 1 } /^## \[0.1.0\]/ { f = 0 } f' CHANGELOG.md | grep -c '^<details>$')" = 1
+  check "31 Unreleased left with the guidance only" test "$(unreleased)" = "
+$guidance"
+else
+  bad "23-31 run: $(cat "$work/err")"
+fi
+
+# 29: a range with nothing to keep.
+moved_repo v0.91.8 v0.91.9
+if run v0.1.1 n.md; then
+  check "29 nothing kept: no extract" absent '<details>' n.md
+else
+  bad "29 run: $(cat "$work/err")"
+fi
+
+# 30: a changelog that cannot be read.
+moved_repo v0.91.7 v0.92.2
+if C2PA_RS_CHANGELOG="$work/missing-CHANGELOG.md" run v0.1.1 n.md; then
+  bad "30 unreadable changelog accepted"
+else
+  check "30 unreadable changelog refused" err_has "missing-CHANGELOG.md"
+fi
+
+# 34: a '#' line in a fenced block in the summary is not a heading, so the
+# extract goes after the block, not into it.
+mkrepo "C2PA_VERSION = v0.91.7"
+bump v0.92.2
+c "fix: x (#1)"
+notes '### Changes from c2pa-rs
+
+Set the pin:
+
+```properties
+# Base.xcconfig
+C2PA_VERSION = v0.92.2
+```
+
+### Upgrading
+
+* Do X.'
+if run v0.1.1 n.md; then
+  check "34 extract placed after a fenced block holding a # line" in_order n.md '# Base.xcconfig' 'C2PA_VERSION = v0.92.2' '<details>' '</details>' '### Upgrading'
+else
+  bad "34 run: $(cat "$work/err")"
+fi
+
+# 35: a lower-level heading inside the summary belongs to it.
+mkrepo "C2PA_VERSION = v0.91.7"
+bump v0.92.2
+c "fix: x (#1)"
+notes '### Changes from c2pa-rs
+
+#### Validation
+
+Stricter checks.
+
+### Upgrading
+
+* Do X.'
+if run v0.1.1 n.md; then
+  check "35 extract placed after a summary with a #### heading" in_order n.md '#### Validation' 'Stricter checks.' '<details>' '</details>' '### Upgrading'
+else
+  bad "35 run: $(cat "$work/err")"
+fi
+
+# 36: a c2pa-rs changelog with no section for the new pin is refused rather
+# than giving an empty extract.
+moved_repo v0.92.2 v0.92.3
+if run v0.2.0 n.md; then
+  bad "36 changelog without the new pin's section accepted"
+else
+  check "36 changelog without the new pin's section refused" err_has "no section for 0.92.3"
+fi
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
