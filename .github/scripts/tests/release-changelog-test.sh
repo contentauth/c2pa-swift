@@ -182,6 +182,15 @@ else
   bad "8-10 run: $(cat "$work/err")"
 fi
 
+# 11: a release-candidate pin is refused.
+mkrepo "C2PA_VERSION = v0.93.0-rc.1"
+c "fix: x (#1)"
+if run v0.2.0 n.md; then
+  bad "11 rc pin accepted"
+else
+  check "11 rc pin refused" err_has "release-changelog: C2PA_VERSION v0.93.0-rc.1 is a release candidate; bindings release only on full c2pa-rs versions"
+fi
+
 # 12, 13, 14: comments in the notes, and notes above the guidance.
 mkrepo "C2PA_VERSION = v0.92.2"
 c "fix: x (#1)"
