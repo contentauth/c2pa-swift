@@ -7,6 +7,14 @@ on:
         description: "Version for the release (e.g. v1.0.0 or v0.9.0-beta.7)"
         required: true
         type: string
+      # Run with preview first: it checks the version and the changelog and
+      # shows the exact release notes, without tagging, committing, building
+      # or publishing anything.
+      preview:
+        description: "Render the release notes and stop: nothing is tagged, built or published"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build-and-release:
@@ -35,45 +43,9 @@ jobs:
             echo "Detected stable release version"
           fi
 
-      - name: Display release information
-        run: |
-          echo "Starting release process for version ${{ github.event.inputs.version }}"
-          echo "Branch: ${{ github.ref_name }}"
-          echo "Pre-release: ${{ steps.prerelease.outputs.is_prerelease }}"
-          echo "This workflow will:"
-          echo "1. Build multi-platform XCFramework (iOS + macOS)"
-          echo "2. Create and publish Swift Package"
-          echo "3. Create GitHub release with artifacts"
-
-      - name: Set up Xcode 26.6
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "26.6"
-
-      - name: Verify Xcode version
-        run: xcodebuild -version
-
-      - name: Build C2PA Swift Framework
-        run: make library
-
-      - name: Compute checksum for XCFramework
-        id: compute-checksum
-        run: |
-          CHECKSUM=$(make compute-checksum | tail -1)
-          echo "CHECKSUM=$CHECKSUM" >> $GITHUB_ENV
-          echo "Checksum: $CHECKSUM"
-
-      - name: Archive Swift Package
-        run: make package-swift
-
-      - name: Update Package.swift with release URL and checksum
-        run: |
-          make update-package-swift VERSION="${{ github.event.inputs.version }}" CHECKSUM="${{ env.CHECKSUM }}" GITHUB_REPOSITORY="${{ github.repository }}"
-          # Show the updated file
-          cat ./Package.swift
-
       # Writes the release's CHANGELOG.md section, which is also the release
-      # notes. A pre-release leaves CHANGELOG.md as it is.
+      # notes. A pre-release leaves CHANGELOG.md as it is. It runs before the
+      # build, so a changelog that cannot be released fails the run at once.
       - name: Write the changelog section
         env:
           VERSION: ${{ github.event.inputs.version }}
@@ -84,50 +56,84 @@ jobs:
           .github/scripts/release-changelog.sh "$VERSION" "$RUNNER_TEMP/changelog-section.md"
           cat "$RUNNER_TEMP/changelog-section.md"
 
-      - name: Write release notes
+      # A preview stops here: it shows the notes the release would publish,
+      # with a placeholder for the checksum, which needs the build.
+      - name: Preview the release notes
+        if: inputs.preview
         env:
           VERSION: ${{ github.event.inputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
+          GITHUB_REPOSITORY="$REPOSITORY" .github/scripts/release-notes.sh \
+            "$VERSION" "$RUNNER_TEMP/changelog-section.md" \
+            "(computed when the release is built)" "$RUNNER_TEMP/release-notes.md"
           {
-            cat "$RUNNER_TEMP/changelog-section.md"
-            cat <<EOF
+            echo "# Release notes preview for $VERSION"
+            echo ""
+            echo "Nothing was tagged, committed, built or published. Run without preview to release."
+            echo ""
+            cat "$RUNNER_TEMP/release-notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          ## Supported Platforms
+      # Everything below makes the release, so a preview stops here.
+      - name: Display release information
+        if: ${{ !inputs.preview }}
+        run: |
+          echo "Starting release process for version ${{ github.event.inputs.version }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Pre-release: ${{ steps.prerelease.outputs.is_prerelease }}"
+          echo "This workflow will:"
+          echo "1. Build multi-platform XCFramework (iOS + macOS)"
+          echo "2. Create and publish Swift Package"
+          echo "3. Create GitHub release with artifacts"
 
-          - iOS 16.0+
-          - macOS 14.0+
+      - name: Set up Xcode 26.6
+        if: ${{ !inputs.preview }}
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
 
-          ## Swift Package Manager Integration
+      - name: Verify Xcode version
+        if: ${{ !inputs.preview }}
+        run: xcodebuild -version
 
-          To use this release as a Swift Package, you have two options:
+      - name: Build C2PA Swift Framework
+        if: ${{ !inputs.preview }}
+        run: make library
 
-          ### Option 1: Use the repository as a package dependency
+      - name: Compute checksum for XCFramework
+        if: ${{ !inputs.preview }}
+        id: compute-checksum
+        run: |
+          CHECKSUM=$(make compute-checksum | tail -1)
+          echo "CHECKSUM=$CHECKSUM" >> $GITHUB_ENV
+          echo "Checksum: $CHECKSUM"
 
-          \`\`\`swift
-          .package(url: "https://github.com/${REPOSITORY}.git", exact: "${VERSION}")
-          \`\`\`
+      - name: Archive Swift Package
+        if: ${{ !inputs.preview }}
+        run: make package-swift
 
-          ### Option 2: Reference the binary directly
+      - name: Update Package.swift with release URL and checksum
+        if: ${{ !inputs.preview }}
+        run: |
+          make update-package-swift VERSION="${{ github.event.inputs.version }}" CHECKSUM="${{ env.CHECKSUM }}" GITHUB_REPOSITORY="${{ github.repository }}"
+          # Show the updated file
+          cat ./Package.swift
 
-          \`\`\`swift
-          .binaryTarget(
-              name: "C2PAC",
-              url: "https://github.com/${REPOSITORY}/releases/download/${VERSION}/C2PAC.xcframework.zip",
-              checksum: "${CHECKSUM}"
-          )
-          \`\`\`
-
-          ## Installation
-
-          See the README.md for detailed integration instructions.
-          EOF
-          } > "$RUNNER_TEMP/release-notes.md"
+      - name: Write release notes
+        if: ${{ !inputs.preview }}
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          GITHUB_REPOSITORY="$REPOSITORY" .github/scripts/release-notes.sh \
+            "$VERSION" "$RUNNER_TEMP/changelog-section.md" \
+            "$CHECKSUM" "$RUNNER_TEMP/release-notes.md"
 
       # Committed with Package.swift, so publish-docs below builds the new
       # release as the default. Pre-releases stay out of the version list.
       - name: Add release to versioned documentation
-        if: steps.prerelease.outputs.is_prerelease == 'false'
+        if: ${{ !inputs.preview && steps.prerelease.outputs.is_prerelease == 'false' }}
         env:
           VERSION: ${{ github.event.inputs.version }}
         run: |
@@ -137,24 +143,29 @@ jobs:
           cat docs/versions.json
 
       - name: Configure Git user
+        if: ${{ !inputs.preview }}
         run: |
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
 
       - name: Commit changes
+        if: ${{ !inputs.preview }}
         run: |
           git add ./Package.swift CHANGELOG.md
           git commit -m "Update Package.swift for release ${{ github.event.inputs.version }}"
 
       - name: Push changes
+        if: ${{ !inputs.preview }}
         run: git push origin HEAD:${{ github.ref_name }}
 
       - name: Create tag
+        if: ${{ !inputs.preview }}
         run: |
           git tag ${{ github.event.inputs.version }}
           git push origin ${{ github.event.inputs.version }}
 
       - name: Create GitHub Release
+        if: ${{ !inputs.preview }}
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ github.event.inputs.version }}
@@ -167,10 +178,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # Pre-releases are not added to docs/versions.json, so there is nothing new to publish.
+  # Pre-releases are not added to docs/versions.json, so there is nothing new
+  # to publish, and a preview releases nothing.
   publish-docs:
     needs: build-and-release
-    if: needs.build-and-release.outputs.is_prerelease == 'false'
+    if: ${{ !inputs.preview && needs.build-and-release.outputs.is_prerelease == 'false' }}
     permissions:
       contents: read
       pages: write

@@ -104,7 +104,7 @@ The release workflow generates each release's section of the changelog with [git
 | any other `chore`, unless breaking | left out |
 | anything else | Other |
 
-The section also names the c2pa-rs version the release pins, from `C2PA_VERSION` in `Configurations/Base.xcconfig`. The same text becomes the GitHub release notes, which cannot be edited once a release is published.
+The section also names the c2pa-rs version the release pins, from `C2PA_VERSION` in `Configurations/Base.xcconfig`. The same text becomes the GitHub release notes, which cannot be edited once a release is published, so check them first by running the release workflow with `preview` (see [Releases](docs/project-contributions.md#releases)).
 
 #### Hand-written notes
 

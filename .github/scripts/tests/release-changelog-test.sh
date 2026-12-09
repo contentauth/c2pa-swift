@@ -450,5 +450,18 @@ else
   check "36 changelog without the new pin's section refused" err_has "no section for 0.92.3"
 fi
 
+# 38: the release notes are the section followed by the install text.
+cd "$work" || exit 1
+printf '## [0.2.0]\n\nSection body.\n' > section.md
+if GITHUB_REPOSITORY=contentauth/c2pa-swift "$root/.github/scripts/release-notes.sh" v0.2.0 section.md abc123 notes-out.md 2> "$work/err"; then
+  check "38 section first" test "$(head -1 notes-out.md)" = '## [0.2.0]'
+  check "38 package version" grep -qF '.package(url: "https://github.com/contentauth/c2pa-swift.git", exact: "v0.2.0")' notes-out.md
+  check "38 binary target URL" grep -qF 'url: "https://github.com/contentauth/c2pa-swift/releases/download/v0.2.0/C2PAC.xcframework.zip",' notes-out.md
+  check "38 checksum" grep -qF 'checksum: "abc123"' notes-out.md
+  check "38 section above the install text" in_order notes-out.md 'Section body.' '## Supported Platforms' '## Installation'
+else
+  bad "38 run: $(cat "$work/err")"
+fi
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
