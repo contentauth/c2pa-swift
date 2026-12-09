@@ -86,7 +86,8 @@ The selector stays available when navigating between DocC pages.
 The release workflow puts each stable release first in
 [docs/versions.json](versions.json), in the same commit that updates
 `Package.swift`, and then rebuilds and deploys the site with that release as
-the default. Pre-releases are not added and do not rebuild the site. To document another release or change
+the default. Pre-releases are not added and do not rebuild the site. A
+release preview changes neither the list nor the site. To document another release or change
 the default, edit the list and keep the default first. Documentation changes
 on `main` and manual workflow runs also rebuild and deploy the site. Pull
 requests build and validate the docs without deploying them.
@@ -95,3 +96,21 @@ The existing `make docs` command still builds working-tree documentation.
 `make docs-versioned` fails if a release has no landing page, a page has no
 head element to carry the selector, or the assembled site's root does not
 lead to the default version, so the real build is the test.
+
+## Releases
+
+Releases are made with the **Release C2PA Swift** workflow in the Actions tab.
+A published release cannot be changed, so check its notes first:
+
+1. **Preview the release notes.** Run the workflow with **preview** checked
+   and the version (for example, `v1.0.0`). The run checks the version and
+   writes the release's `CHANGELOG.md` section, then shows the exact release
+   notes in the run's summary and stops. Nothing is tagged, committed, built
+   or published, so a preview can be run as often as needed. The checksum of
+   the XCFramework appears as a placeholder, since it needs the build. If the
+   release moves the c2pa-rs pin, the run fails until `[Unreleased]` in
+   `CHANGELOG.md` has a summary under `### Changes from c2pa-rs`.
+2. **Release.** Run the workflow again with the same version and **preview**
+   unchecked. It builds the XCFramework, commits `Package.swift` and
+   `CHANGELOG.md`, tags the release and publishes it with the notes from the
+   preview. A stable release also publishes its documentation.

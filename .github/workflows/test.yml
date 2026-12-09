@@ -246,3 +246,30 @@ jobs:
         with:
           name: server-logs-${{ matrix.xcode }}-${{ matrix.name }}
           path: signing-server.log
+
+  # The release workflow writes each release's CHANGELOG.md section and notes
+  # with release-changelog.sh, and a release cannot be changed once published,
+  # so the script is tested on every change rather than at release time.
+  changelog-script:
+    name: Changelog script ${{ matrix.os }}
+    # The release itself runs on macOS, whose BSD awk and sed differ from
+    # GNU's, so the tests run on both.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Check the scripts with shellcheck
+        if: runner.os == 'Linux'
+        run: shellcheck .github/scripts/release-changelog.sh .github/scripts/c2pa-rs-changes.sh .github/scripts/tests/release-changelog-test.sh
+
+      # The tests build their own repositories, so this checkout needs no history.
+      - name: Test the changelog script
+        env:
+          GIT_CLIFF: pipx run --spec git-cliff==2.14.2 git-cliff
+        run: bash .github/scripts/tests/release-changelog-test.sh
