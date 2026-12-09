@@ -3,21 +3,24 @@
 # changelogs read alike.
 #
 # Not run on its own: .github/scripts/release-changelog.sh runs it at release
-# time with `--unreleased --tag <version> --strip all` and supplies two
+# time with `--unreleased --tag <version> --strip all` and supplies three
 # environment variables the template reads:
-#   C2PA_VERSION     the c2pa-rs version the release pins, e.g. v0.92.2
-#   CHANGELOG_NOTES  the hand-written notes from the [Unreleased] section,
-#                    placed above the generated groups (may be empty)
+#   C2PA_VERSION           the c2pa-rs version the release pins, e.g. v0.92.2
+#   C2PA_PREVIOUS_VERSION  the version the last release pinned, set only when
+#                          it differs, e.g. v0.92.0
+#   CHANGELOG_NOTES        the hand-written notes from the [Unreleased] section,
+#                          placed above the generated groups (may be empty)
 
 [changelog]
 body = """
 {%- set c2pa = get_env(name="C2PA_VERSION") -%}
+{%- set c2pa_previous = get_env(name="C2PA_PREVIOUS_VERSION", default="") -%}
 {%- set notes = get_env(name="CHANGELOG_NOTES", default="") -%}
 ## [{{ version | trim_start_matches(pat="v") }}]\
 {%- if previous.version %}(https://github.com/contentauth/c2pa-swift/compare/{{ previous.version }}...{{ version }}){% endif %}
 _{{ timestamp | date(format="%d %B %Y") }}_
 
-Pins [c2pa-rs {{ c2pa }}](https://github.com/contentauth/c2pa-rs/releases/tag/c2pa-{{ c2pa }}).
+Pins [c2pa-rs {{ c2pa }}](https://github.com/contentauth/c2pa-rs/releases/tag/c2pa-{{ c2pa }}){% if c2pa_previous %}, up from {{ c2pa_previous }}{% endif %}.
 {% if notes %}
 {{ notes }}
 {% endif %}

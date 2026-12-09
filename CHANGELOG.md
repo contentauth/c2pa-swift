@@ -11,7 +11,10 @@ Until the 1.0.0 version is released, breaking changes bump the minor version (in
 
 <!-- Hand-written notes for the next release go here, chiefly migration
 guidance for breaking changes. The per-change lines are generated from
-commit subjects when the release is made; do not add them by hand. -->
+commit subjects when the release is made; do not add them by hand.
+When a change moves C2PA_VERSION, summarise what consumers gain or must
+change under ### Changes from c2pa-rs; the release adds the c2pa-rs
+entries and fails without the summary. -->
 
 ## [0.1.0](https://github.com/contentauth/c2pa-swift/compare/v0.0.16...v0.1.0)
 _12 November 2026_

@@ -110,6 +110,15 @@ The section also names the c2pa-rs version the release pins, from `C2PA_VERSION`
 
 Do not add the per-change lines to `CHANGELOG.md` yourself; they are generated. When a change needs more than one line to explain, chiefly a breaking change that needs migration steps, add a note under `## [Unreleased]` in `CHANGELOG.md` in the same pull request, under an `### Upgrading` heading. The release moves those notes into its section, above the generated lines.
 
+A change that moves `C2PA_VERSION` in `Configurations/Base.xcconfig` also needs a short summary of what consumers of this library gain or must change with the new c2pa-rs, under a `### Changes from c2pa-rs` heading in `## [Unreleased]`. The release then adds the relevant entries from c2pa-rs's own changelogs below the summary, and fails if the pin moved and there is no summary:
+
+```markdown
+### Changes from c2pa-rs
+
+* Time-stamp and other HTTP requests now time out by default.
+* A C2PA manifest that is cut short in a JPEG is now reported as incomplete instead of being read in part.
+```
+
 The conventional commit requirement does not apply to individual commits within a pull request, provided that those commits will be squashed when the PR is merged and the resulting squash commit does follow the conventional commit requirement. This may require the person merging the PR to verify the commit message syntax, including the `!` for a breaking change, when performing the squash merge.
 
 TIP: For single-commit PRs, ensure the commit message conforms to the conventional commit requirement, since by default that will also be the title of the PR.

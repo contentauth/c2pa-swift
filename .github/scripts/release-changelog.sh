@@ -7,6 +7,11 @@
 # version the release pins, read from Configurations/Base.xcconfig, and any
 # hand-written notes from the [Unreleased] section of CHANGELOG.md.
 #
+# When the pin differs from the one the last stable release was made with,
+# the notes must summarise the c2pa-rs change under "### Changes from
+# c2pa-rs", and the pin line names the previous version. A shallow checkout
+# fails, since the last release cannot be found in it.
+#
 # A stable version (vX.Y.Z) also rewrites CHANGELOG.md: the new section goes
 # under [Unreleased], whose hand-written notes move into it, leaving
 # [Unreleased] with only its guidance comment. A pre-release (vX.Y.Z-...)
@@ -20,9 +25,10 @@
 #
 # Exit codes:
 #   0  the notes file is written (and CHANGELOG.md, for a stable version)
-#   1  usage error, no C2PA_VERSION or a release-candidate one, no
-#      [Unreleased] section, the version is already in CHANGELOG.md, or
-#      there is nothing to release
+#   1  usage error, no C2PA_VERSION or a release-candidate one, a lower pin
+#      than the last release's, a moved pin with no summary, a shallow
+#      checkout, no [Unreleased] section, the version is already in
+#      CHANGELOG.md, or there is nothing to release
 set -euo pipefail
 
 version="${1:?usage: $0 <version> <notes file>}"
@@ -49,13 +55,47 @@ if grep -qF "## [${version#v}]" "$changelog"; then
   die "${changelog} already has a section for ${version#v}"
 fi
 
+# A shallow checkout has no tags, so the last release, and the pin it was
+# made with, could not be found: the moved-pin check would quietly not run.
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+  die "the checkout is shallow; the changelog needs full history (fetch-depth: 0) to find the last release"
+fi
+
+# pin_from: the C2PA_VERSION on standard input, or nothing.
+pin_from() {
+  sed -n 's/^[[:space:]]*C2PA_VERSION[[:space:]]*=[[:space:]]*\(v[^[:space:]]*\).*$/\1/p' | head -1
+}
+
+# version_sort: vX.Y.Z versions on standard input, oldest first, without
+# their v.
+version_sort() {
+  sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n
+}
+
 [ -r "$xcconfig" ] || die "no C2PA_VERSION in ${xcconfig}: the file is missing"
-c2pa_version=$(sed -n 's/^[[:space:]]*C2PA_VERSION[[:space:]]*=[[:space:]]*\(v[^[:space:]]*\).*$/\1/p' "$xcconfig" 2>/dev/null | head -1)
+c2pa_version=$(pin_from < "$xcconfig")
 [ -n "$c2pa_version" ] || die "no C2PA_VERSION in ${xcconfig}"
 # Bindings release only on full c2pa-rs versions: release candidates are for
 # the rc tracker, which never reaches main.
 if [[ ! "$c2pa_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   die "C2PA_VERSION ${c2pa_version} is a release candidate; bindings release only on full c2pa-rs versions"
+fi
+
+# The pin the last stable release was made with, from the newest vX.Y.Z tag
+# reachable from HEAD: the same releases git-cliff's tag_pattern counts.
+last_stable_tag=$(git tag --merged HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | version_sort | tail -1 || true)
+[ -n "$last_stable_tag" ] && last_stable_tag="v${last_stable_tag}"
+previous_pin=""
+if [ -n "$last_stable_tag" ]; then
+  previous_pin=$(git show "${last_stable_tag}:${xcconfig}" 2>/dev/null | pin_from || true)
+fi
+pin_moved=false
+if [ -n "$previous_pin" ] && [ "$previous_pin" != "$c2pa_version" ]; then
+  lower=$(printf '%s\n%s\n' "$previous_pin" "$c2pa_version" | version_sort | head -1)
+  if [ "v${lower}" = "$c2pa_version" ]; then
+    die "C2PA_VERSION ${c2pa_version} is lower than ${previous_pin}, the pin of ${last_stable_tag}"
+  fi
+  pin_moved=true
 fi
 
 # The guidance is the first HTML comment block under [Unreleased] that is not
@@ -91,8 +131,33 @@ notes=$(awk "$is_guidance_awk"'
   }
 ' "$changelog")
 
+# A release that moves the pin says what consumers get from the new c2pa-rs:
+# the notes must hold a summary under this heading, a line that is neither
+# blank nor a comment before the subsection ends. The subsection ends at the
+# next heading of level 3 or above that is not inside a code fence, so a
+# #### heading or a "# comment" line in a fenced example belongs to it.
+summary_heading='### Changes from c2pa-rs'
+if [ "$pin_moved" = true ]; then
+  has_summary=$(awk -v heading="$summary_heading" '
+    $0 == heading                    { inside = 1; next }
+    !inside                          { next }
+    /^[[:space:]]*(```|~~~)/         { print "yes"; exit }
+    /^(#|##|###)[ \t]/               { exit }
+    comment                          { if (/-->/) comment = 0; next }
+    /^[[:space:]]*<!--/              { if (!/-->/) comment = 1; next }
+    /[^[:space:]]/                   { print "yes"; exit }
+  ' <<< "$notes")
+  if [ "$has_summary" != yes ]; then
+    die "C2PA_VERSION moved from ${previous_pin} to ${c2pa_version}; write a summary under '${summary_heading}' in [Unreleased]"
+  fi
+fi
+
+# The previous pin is shown only when it moved.
+shown_previous_pin=""
+[ "$pin_moved" = true ] && shown_previous_pin="$previous_pin"
+
 render() {
-  C2PA_VERSION="$c2pa_version" CHANGELOG_NOTES="$1" \
+  C2PA_VERSION="$c2pa_version" C2PA_PREVIOUS_VERSION="$shown_previous_pin" CHANGELOG_NOTES="$1" \
     "${git_cliff[@]}" --config cliff.toml --unreleased --tag "$version" --strip all
 }
 
