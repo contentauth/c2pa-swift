@@ -137,8 +137,14 @@ private final class CallRecorder: @unchecked Sendable {
         #expect(request.value(forHTTPHeaderField: "X-Custom-Header") == "test-value")
     }
 
-    /// An endpoint that is not an HTTP(S) URL is refused before any request is made.
-    @Test(arguments: ["not-a-valid-url", "ftp://example.com/config", "file:///tmp/config.json"])
+    /// An endpoint that is not an HTTP(S) URL with a host is refused before any request is made.
+    @Test(arguments: [
+        "not-a-valid-url",
+        "ftp://example.com/config",
+        "file:///tmp/config.json",
+        "https:///api/v1/c2pa/configuration",
+        "http:config"
+    ])
     func createSignerInvalidURL(endpoint: String) async throws {
         let session = RecordingURLProtocol.session(answering: .status(200))
         defer { session.invalidateAndCancel() }

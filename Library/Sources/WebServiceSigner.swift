@@ -116,7 +116,8 @@ public final class WebServiceSigner: Sendable {
     }
 
     private func fetchConfiguration() async throws(SignerError) -> SignerConfiguration {
-        guard let scheme = configurationEndpoint.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+        guard let scheme = configurationEndpoint.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              configurationEndpoint.host(percentEncoded: false)?.isEmpty == false else {
             throw SignerError.invalidURL
         }
 
