@@ -97,7 +97,7 @@ public enum C2PA {
 
         // Replacing a directory would delete everything in it, so a directory is refused up front.
         var isDirectory: ObjCBool = false
-        if fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue {
+        if unsafe fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue {
             throw POSIXError(.EISDIR)
         }
 
