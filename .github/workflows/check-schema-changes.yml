@@ -34,16 +34,21 @@ jobs:
   check-schema:
     name: Check Schema Changes
     runs-on: ubuntu-latest
+    # The token is given only to the steps that call gh. Export Latest Schemas
+    # builds c2pa-rs and its dependencies, and none of that code gets it.
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Resolve Checked-In and Latest Releases
         id: releases
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -116,6 +121,7 @@ jobs:
       - name: Open or Update Schema Change Issue
         if: steps.compare.outputs.drift == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           CHECKED_IN: ${{ steps.releases.outputs.checked_in }}
           PINNED: ${{ steps.releases.outputs.pinned }}
           LATEST: ${{ steps.releases.outputs.latest }}
@@ -167,6 +173,7 @@ jobs:
       - name: Close Resolved Schema Change Issue
         if: steps.compare.outputs.drift != 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           CHECKED_IN: ${{ steps.releases.outputs.checked_in }}
           LATEST: ${{ steps.releases.outputs.latest }}
           COMPARE: ${{ steps.releases.outputs.compare }}
