@@ -142,4 +142,21 @@ import Testing
         }
         #expect(!FileManager.default.fileExists(atPath: destination.path))
     }
+
+    /// A destination that is a directory is refused, and the directory and what it holds are left
+    /// as they were, even though signing itself would succeed.
+    @Test func signFileRefusesADirectoryDestination() throws {
+        let destination = Fixtures.tempURL(extension: "jpg")
+        defer { try? FileManager.default.removeItem(at: destination) }
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        let inside = destination.appendingPathComponent("inside.txt")
+        try Self.existingContents.write(to: inside)
+        let source = try Fixtures.url(Fixtures.pexelsJPEG)
+        let signerInfo = try Fixtures.signerInfo()
+        #expect(throws: POSIXError(.EISDIR)) {
+            try C2PA.signFile(
+                source: source, destination: destination, manifestJSON: Fixtures.createdManifestJSON(), signerInfo: signerInfo)
+        }
+        #expect(try Data(contentsOf: inside) == Self.existingContents)
+    }
 }

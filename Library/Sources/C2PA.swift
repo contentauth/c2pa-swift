@@ -73,8 +73,9 @@ public enum C2PA {
     ///   - signerInfo: The signing credentials including certificate chain and private key.
     ///
     /// - Throws: ``C2PAError`` if signing fails due to invalid inputs, an unknown file
-    ///   type, or cryptographic issues, or the underlying file error if the source cannot
-    ///   be opened or the destination cannot be created.
+    ///   type, or cryptographic issues; `POSIXError(.EISDIR)` if `destination` is a
+    ///   directory; or the underlying file error if the source cannot be opened or the
+    ///   destination cannot be created.
     ///
     /// - Note: For advanced scenarios (hardware-backed keys, streaming), use
     ///   ``Builder`` with a ``Signer`` instance directly.
@@ -93,6 +94,13 @@ public enum C2PA {
         // Signing can fail after the whole asset has been written, so the output is staged on the
         // destination's volume and only takes the destination's place once it is complete.
         let fileManager = FileManager.default
+
+        // Replacing a directory would delete everything in it, so a directory is refused up front.
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            throw POSIXError(.EISDIR)
+        }
+
         let staging = try fileManager.url(
             for: .itemReplacementDirectory,
             in: .userDomainMask,
