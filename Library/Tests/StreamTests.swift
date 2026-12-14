@@ -11,7 +11,6 @@
 //  StreamTests.swift
 //
 
-import class C2PA.Stream // swiftlint:disable:this duplicate_imports
 import Foundation
 import Testing
 
@@ -21,7 +20,7 @@ import Testing
 /// each test drives one through a Reader or Builder and checks what came out.
 @Suite struct StreamTests {
 
-    private func activeLabel(_ stream: Stream, format: String = "image/jpeg") throws -> String {
+    private func activeLabel(_ stream: C2PA::Stream, format: String = "image/jpeg") throws -> String {
         try ManifestStore(json: Reader(format: format, stream: stream).json()).activeLabel
     }
 
@@ -192,7 +191,7 @@ import Testing
     }
 
     /// A read-only stream over a fixture whose reads fail once `readable` bytes have been delivered.
-    private func source(_ name: String, failingAfter readable: Int) throws -> Stream {
+    private func source(_ name: String, failingAfter readable: Int) throws -> C2PA::Stream {
         let file = MemoryFile()
         file.data = try Fixtures.data(name)
         var readable = readable
@@ -207,7 +206,7 @@ import Testing
     }
 
     private func sign(
-        from source: Stream? = nil,
+        from source: C2PA::Stream? = nil,
         into destination: MemoryFile,
         write: @escaping (Data) throws -> Void,
         synchronize: @escaping () throws -> Void
@@ -284,13 +283,13 @@ import Testing
     }
 
     /// Returns what the callback reported and the bytes it delivered.
-    private func read(_ reader: Stream.Reader, count: Int) -> (result: Int, text: String) {
+    private func read(_ reader: C2PA::Stream.Reader, count: Int) -> (result: Int, text: String) {
         var buffer = [UInt8](repeating: 0, count: count)
         let result = buffer.withUnsafeMutableBytes { reader($0.baseAddress!, count) }
         return (result, String(bytes: buffer.prefix(max(0, result)), encoding: .utf8) ?? "")
     }
 
-    private func seek(_ seeker: Stream.Seeker, _ offset: Int, from origin: Origin) -> Int {
+    private func seek(_ seeker: C2PA::Stream.Seeker, _ offset: Int, from origin: Origin) -> Int {
         seeker(offset, .init(rawValue: origin.rawValue))
     }
 

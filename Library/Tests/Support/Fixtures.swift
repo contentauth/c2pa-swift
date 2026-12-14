@@ -12,7 +12,6 @@
 //
 
 import C2PA
-import class C2PA.Stream // swiftlint:disable:this duplicate_imports
 import Foundation
 
 #if canImport(CryptoKit)
@@ -56,7 +55,7 @@ enum Fixtures {
         try String(contentsOf: url(name), encoding: .utf8)
     }
 
-    static func stream(_ name: String) throws -> Stream {
+    static func stream(_ name: String) throws -> C2PA::Stream {
         try Stream(readFrom: url(name))
     }
 
@@ -209,7 +208,7 @@ enum Fixtures {
         source: String,
         format: String,
         readingWith settings: C2PASettings? = nil,
-        sign: (_ source: Stream, _ destination: Stream) throws -> Data
+        sign: (_ source: C2PA::Stream, _ destination: C2PA::Stream) throws -> Data
     ) throws -> ManifestStore {
         let output = tempURL(extension: (source as NSString).pathExtension)
         defer { try? FileManager.default.removeItem(at: output) }

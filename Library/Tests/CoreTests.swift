@@ -45,7 +45,6 @@ import Testing
         #expect(C2PAError.signingFailed().localizedDescription == "Signing failed")
         #expect(C2PAError.signingFailed(Cause(), true).localizedDescription == "Secure Enclave signing failed: cause")
         #expect(C2PAError.accessControlCreationFailed.localizedDescription == "Failed to create access control")
-        #expect(C2PAError.publicKeyExtractionFailed.localizedDescription == "Failed to extract public key")
         #expect(C2PAError.publicKeyExportFailed().localizedDescription == "Failed to export public key")
         #expect(C2PAError.publicKeyExportFailed(Cause()).localizedDescription == "Failed to export public key: cause")
         #expect(C2PAError.asyncSigningFailed.localizedDescription == "Async signing operation failed")

@@ -12,8 +12,9 @@
 //
 
 import C2PAC
-import Crypto
 import Foundation
+import Security
+import X509
 
 /// A cryptographic signer for creating C2PA signatures.
 ///
@@ -128,11 +129,7 @@ public final class Signer {
         algorithm: SigningAlgorithm,
         tsa: URL? = nil
     ) throws(C2PAError) {
-        // The native call reads a chain with no PEM block as an empty chain and creates a
-        // signer that can only fail later, when it signs.
-        guard Signer.hasPEMBlock(certsPEM) else {
-            throw C2PAError.api("The certificate chain contains no PEM-encoded certificate")
-        }
+        try Signer.requirePEMBlock(in: certsPEM)
 
         // The null check sits outside the closure because `String.withCString` erases the
         // type of an error thrown inside it.
@@ -150,6 +147,16 @@ public final class Signer {
             return unsafe c2pa_signer_from_info(&info)
         }
         unsafe self.init(ptr: try guardNotNull(raw))
+    }
+
+    /// Refuses a certificate chain with no PEM block in it.
+    ///
+    /// The native library reads such a chain as an empty one and creates a signer that can only
+    /// fail later, when it signs.
+    static func requirePEMBlock(in chain: String) throws(C2PAError) {
+        guard hasPEMBlock(chain) else {
+            throw C2PAError.api("The certificate chain contains no PEM-encoded certificate")
+        }
     }
 
     /// Whether the native library will find a PEM block in `chain`: a line that starts with a
@@ -200,7 +207,8 @@ public final class Signer {
     ///   - tsa: Optional URL of a timestamp authority for trusted timestamps.
     ///   - sign: A closure that accepts data to sign and returns the signature.
     ///
-    /// - Throws: ``C2PAError`` if the signer cannot be created.
+    /// - Throws: ``C2PAError`` if the certificate chain contains no certificate or the signer
+    ///   cannot be created.
     ///
     /// ## Example
     ///
@@ -227,6 +235,8 @@ public final class Signer {
         tsa: URL? = nil,
         sign: @escaping @Sendable (Data) throws -> Data
     ) throws {
+        try Signer.requirePEMBlock(in: certificateChainPEM)
+
         // keep closure alive
         final class Box {
             let fn: @Sendable (Data) throws -> Data
@@ -365,6 +375,13 @@ extension Signer {
     /// when working with keychain-stored keys that need to be shared or
     /// included in certificate signing requests.
     ///
+    /// The key can be a P-256, P-384 or P-521 elliptic curve key or an RSA key of at
+    /// least 2048 bits. When the tag holds several keys, the first one that can sign is
+    /// exported, so an RSA key under 2048 bits next to a usable key is passed over. Between
+    /// several keys that can sign, such as a P-256 and an RSA key, the keychain's order
+    /// decides, so keep one key per tag when the exported key has to match the key a
+    /// keychain signer uses.
+    ///
     /// - Parameter keyTag: The keychain tag identifying the private key.
     ///
     /// - Returns: The public key as a PEM-encoded SubjectPublicKeyInfo, the form a
@@ -382,45 +399,13 @@ extension Signer {
     ///
     /// - SeeAlso: ``KeychainSigner``, ``SecureEnclaveSigner``
     public static func exportPublicKeyPEM(fromKeychainTag keyTag: String) throws(C2PAError) -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassKey,
-            kSecAttrApplicationTag as String: keyTag,
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecReturnRef as String: true
-        ]
-
-        var item: CFTypeRef?
-        let status = unsafe SecItemCopyMatching(query as CFDictionary, &item)
-
-        guard status == errSecSuccess,
-            let privateKey = item as! SecKey?
-        else {
+        let (key, status) = KeychainKeyType.preferredPrivateKey(tag: keyTag)
+        guard let key else {
             throw C2PAError.keySearchFailed(keyTag, status)
         }
 
-        guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
-            throw C2PAError.publicKeyExtractionFailed
-        }
-
-        var error: Unmanaged<CFError>?
-        guard let publicKeyData = unsafe SecKeyCopyExternalRepresentation(publicKey, &error) as Data?
-        else {
-            throw unsafe C2PAError.publicKeyExportFailed(error?.takeRetainedValue())
-        }
-
-        // The keychain hands back the bare curve point. A `PUBLIC KEY` block holds a
-        // SubjectPublicKeyInfo, which also names the curve, so the point is wrapped in one.
-        // Its length says which curve it is on.
-        let encode: (Data) throws -> String
-        switch publicKeyData.count {
-        case 65: encode = { try P256.Signing.PublicKey(x963Representation: $0).pemRepresentation }
-        case 97: encode = { try P384.Signing.PublicKey(x963Representation: $0).pemRepresentation }
-        case 133: encode = { try P521.Signing.PublicKey(x963Representation: $0).pemRepresentation }
-        default: throw C2PAError.publicKeyExportFailed()
-        }
-
         do {
-            return try encode(publicKeyData)
+            return try Certificate.PrivateKey(key).publicKey.serializeAsPEM().pemString
         } catch {
             throw C2PAError.publicKeyExportFailed(error)
         }

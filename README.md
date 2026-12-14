@@ -312,7 +312,7 @@ let builder = try Builder(manifestJSON: manifestJSON)
 let signer = try Signer(info: signerInfo)
 
 let sourceStream = try Stream(data: imageData)
-let destStream = try Stream(fileURL: outputURL)
+let destStream = try Stream(writeTo: outputURL)
 
 let manifestData = try builder.sign(
     format: "image/jpeg",
@@ -321,6 +321,11 @@ let manifestData = try builder.sign(
     signer: signer
 )
 ```
+
+Foundation declares a `Stream` too. Calls such as `Stream(data:)` resolve on their
+own, but where the type itself is written, as in `let stream: Stream`, the compiler
+reports the name as ambiguous. Write `C2PA::Stream` there. `C2PA.Stream` does not
+work, because the module also contains a type named `C2PA`.
 
 ## Makefile targets
 

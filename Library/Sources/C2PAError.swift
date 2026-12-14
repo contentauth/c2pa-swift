@@ -31,7 +31,6 @@ import Foundation
 /// - ``signingFailed(_:_:)``
 /// - ``accessControlCreationFailed``
 /// - ``keyCreationFailed(_:_:)``
-/// - ``publicKeyExtractionFailed``
 /// - ``publicKeyExportFailed(_:)``
 /// - ``asyncSigningFailed``
 /// - ``manifestValidationFailed(_:)``
@@ -73,8 +72,6 @@ public enum C2PAError: Error, LocalizedError {
     /// - Parameter error: Upstream error causing this.
     /// - Parameter isSecureEnclave: Modifies description text to hint at limitations of the Secure Enclave.
     case keyCreationFailed(_ error: Error? = nil, _ isSecureEnclave: Bool = false)
-
-    case publicKeyExtractionFailed
 
     /// - Parameter error: Upstream error causing this.
     case publicKeyExportFailed(_ error: Error? = nil)
@@ -118,9 +115,6 @@ public enum C2PAError: Error, LocalizedError {
 
         case .keyCreationFailed(let error, let isSecureEnclave):
             "Failed to create \(isSecureEnclave ? "Secure Enclave " : "")key\(error != nil ? ": \(error!)" : "")"
-
-        case .publicKeyExtractionFailed:
-            "Failed to extract public key"
 
         case .publicKeyExportFailed(let error):
             "Failed to export public key\(error != nil ? ": \(error!)" : "")"
