@@ -76,6 +76,10 @@ public struct StreamOptions: OptionSet, Sendable {
 /// )
 /// ```
 ///
+/// - Note: Foundation declares a `Stream` as well. In a file that imports both, write
+///   `C2PA::Stream` where the type is named, for example in an annotation or a signature.
+///   `C2PA.Stream` does not work there, because the module also contains a type named `C2PA`.
+///
 /// - SeeAlso: ``Reader``, ``Builder``
 @safe
 public final class Stream {
