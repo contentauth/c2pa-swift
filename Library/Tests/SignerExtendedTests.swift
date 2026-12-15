@@ -72,7 +72,10 @@ private final class CallRecorder: @unchecked Sendable {
         let info = SignerInfo(
             algorithm: base.algorithm, certificatePEM: base.certificatePEM, privateKeyPEM: base.privateKeyPEM,
             tsa: TestEnvironment.timestampAuthorityURL)
-        let store = try Fixtures.signAndRead(Builder(manifestJSON: Fixtures.createdManifestJSON()), signer: Signer(info: info))
+        let signed = try TestEnvironment.throughTimestampAuthority {
+            try Fixtures.signAndRead(Builder(manifestJSON: Fixtures.createdManifestJSON()), signer: Signer(info: info))
+        }
+        guard let store = signed else { return }
         #expect(try store.signatureInfo()["time"] != nil)
     }
 
