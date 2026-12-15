@@ -179,26 +179,21 @@ private final class StubURLProtocol: URLProtocol {
 
     // MARK: - Cancellation
 
-    /// cancel() reaches in-progress operations only; with nothing running it
-    /// must not poison the next one.
-    @Test func contextCancel() throws {
+    /// cancel() sets a flag on the native context that nothing clears, so a cancelled
+    /// context refuses every later operation, even with nothing in flight when it was
+    /// cancelled. A new context is not affected.
+    @Test func cancelRetiresTheContext() throws {
         let context = try C2PAContext()
         try context.cancel()
-        withKnownIssue("cancel() stays in force and fails later operations") {
-            let labels = try signThroughContext(context).assertionLabels()
-            #expect(labels.contains("c2pa.test"))
-        }
+        #expect(throws: C2PAError.self) { _ = try signThroughContext(context) }
+        #expect(try signThroughContext(C2PAContext()).assertionLabels().contains("c2pa.test"))
     }
 
-    /// cancel() is callable from another thread, and like contextCancel it
-    /// leaves the context usable when nothing was in flight.
-    @Test func contextCancelFromAnotherThread() async throws {
+    /// cancel() is callable from another thread, with the same lasting effect.
+    @Test func cancelFromAnotherThreadRetiresTheContext() async throws {
         let context = try C2PAContext()
         try await Task.detached { try context.cancel() }.value
-        withKnownIssue("cancel() stays in force and fails later operations") {
-            let labels = try signThroughContext(context).assertionLabels()
-            #expect(labels.contains("c2pa.test"))
-        }
+        #expect(throws: C2PAError.self) { _ = try signThroughContext(context) }
     }
 
     @Test func progressCallback() throws {

@@ -520,15 +520,21 @@ public final class C2PAContext: @unchecked Sendable {
 
     deinit { _ = unsafe c2pa_free(ptr) }
 
-    /// Requests cancellation of every in-progress signing or reading operation on this
-    /// context.
+    /// Cancels every signing or reading operation on this context, now and from now on.
+    ///
+    /// Operations in progress stop at their next checkpoint with an error. The cancellation
+    /// does not end with them: every later operation on this context fails the same way,
+    /// even one started after everything in flight has stopped, and even when nothing was
+    /// in flight. Create a new context to sign or read again. The native library offers no
+    /// way to clear the request.
     ///
     /// The scope is the context, not one operation. A context is shareable and one may back
     /// several ``Builder`` and ``Reader`` instances at once, so this reaches all of them.
     /// Give an operation its own context when it has to be cancellable on its own.
     ///
-    /// To stop a single operation instead, return ``ProgressDisposition/cancel`` from the
-    /// progress observer passed to ``init(settings:signer:onProgress:httpResolver:)``.
+    /// To stop a single operation and keep the context usable, return
+    /// ``ProgressDisposition/cancel`` from the progress observer passed to
+    /// ``init(settings:signer:onProgress:httpResolver:)``.
     ///
     /// - Throws: ``C2PAError`` if the cancellation request fails.
     public func cancel() throws(C2PAError) {

@@ -185,6 +185,21 @@ private final class CallRecorder: @unchecked Sendable {
         }
     }
 
+    /// The signer waits for each signing request on the thread that signs, which may be the
+    /// main thread. A session that delivers on the main queue could then never deliver, so it
+    /// is refused before any request is made.
+    @Test func createSignerRefusesAMainQueueSession() async throws {
+        RecordingURLProtocol.state.reset(answer: .status(200))
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RecordingURLProtocol.self]
+        let session = URLSession(configuration: configuration, delegate: nil, delegateQueue: .main)
+        defer { session.invalidateAndCancel() }
+        let signer = WebServiceSigner(
+            configurationEndpoint: try #require(URL(string: "https://example.com/config")), urlSession: session)
+        await #expect(throws: C2PAError.self) { try await signer.createSigner() }
+        #expect(RecordingURLProtocol.state.recorded.isEmpty)
+    }
+
     /// An async signer that really signs with the test key produces a Valid manifest.
     @Test func asyncSignerCreation() throws {
         let key = try P256.Signing.PrivateKey(pemRepresentation: Fixtures.privateKeyPEM())
