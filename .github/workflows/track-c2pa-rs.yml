@@ -74,6 +74,7 @@ jobs:
       main_sha: ${{ steps.guard.outputs.main_sha }}
       main_pin: ${{ steps.guard.outputs.main_pin }}
       upstream_sha: ${{ steps.resolve.outputs.upstream_sha }}
+      release_tag: ${{ steps.preflight.outputs.release_tag }}
       previous_target: ${{ steps.guard.outputs.previous_target }}
     steps:
       - uses: actions/checkout@v5
@@ -151,6 +152,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Preflight Release Assets
+        id: preflight
         if: inputs.mode != 'main' && steps.resolve.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -158,8 +160,32 @@ jobs:
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
           set -euo pipefail
-          gh api "repos/${SOURCE_REPO}/releases/tags/c2pa-${VERSION}" \
-            | .github/scripts/check-c2pa-assets.sh "$VERSION"
+          . .github/scripts/c2pa-release-tags.sh
+
+          # A version does not say which tag its release is under (a release
+          # candidate may be under c2pa-rc-*), so ask for each in turn. The
+          # build phase downloads from the same tags in the same order. Only
+          # a 404 moves on to the next tag; any other failure (rate limit,
+          # auth, server error) stops here with gh's own message.
+          errors="$(mktemp)"
+          release=""
+          for tag in $(c2pa_release_tags "$VERSION"); do
+            if release="$(gh api "repos/${SOURCE_REPO}/releases/tags/${tag}" 2>"$errors")"; then
+              echo "Release ${VERSION} is tagged ${tag}"
+              echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
+              break
+            fi
+            release=""
+            if ! grep -q 'HTTP 404' "$errors"; then
+              cat "$errors" >&2
+              exit 1
+            fi
+          done
+          if [ -z "$release" ]; then
+            echo "No ${SOURCE_REPO} release found for ${VERSION}, tried: $(c2pa_release_tags "$VERSION" | tr '\n' ' ')" >&2
+            exit 1
+          fi
+          printf '%s' "$release" | .github/scripts/check-c2pa-assets.sh "$VERSION"
 
       - name: Idempotence Guard
         id: guard
@@ -540,6 +566,7 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           SOURCE_REPO: ${{ inputs.source_repo }}
           VERSION: ${{ needs.resolve.outputs.version }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
           PREVIOUS_VERSION: ${{ steps.previous.outputs.version }}
           UPSTREAM_SHA: ${{ needs.resolve.outputs.upstream_sha }}
           PREVIOUS_TARGET: ${{ needs.resolve.outputs.previous_target }}
@@ -616,7 +643,7 @@ jobs:
                 echo "No previous run to compare against; this is the first sync of \`${BRANCH}\`."
               fi
             else
-              echo "Upstream release notes: ${GITHUB_SERVER_URL}/${SOURCE_REPO}/releases/tag/c2pa-${VERSION}"
+              echo "Upstream release notes: ${GITHUB_SERVER_URL}/${SOURCE_REPO}/releases/tag/${RELEASE_TAG:-c2pa-${VERSION}}"
             fi
             echo
             echo "### Self-healing"
