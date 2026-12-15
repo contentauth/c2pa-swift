@@ -87,24 +87,35 @@ public final class WebServiceSigner: Sendable {
     ///
     /// - Returns: A configured ``Signer`` instance ready for use.
     ///
+    /// The returned signer sends each signing request with a completion handler and waits
+    /// for it on the thread that signs, so it needs no thread from the cooperative pool and
+    /// any number of signings may be started from tasks at once.
+    ///
     /// - Throws: ``SignerError`` if the endpoint is not an HTTP(S) URL, the signing service
     ///   cannot be reached, or its configuration cannot be fetched or is invalid, or
-    ///   ``C2PAError`` if no signer can be created from the configuration.
+    ///   ``C2PAError`` if the session delivers on the main queue or no signer can be created
+    ///   from the configuration.
     public func createSigner() async throws -> Signer {
+        // Signing waits for the signing request on the thread that signs, which may be the
+        // main thread. A session that delivers on the main queue could then never deliver.
+        guard urlSession.delegateQueue !== OperationQueue.main else {
+            throw C2PAError.api("URLSession delivers on the main queue, which would deadlock signing")
+        }
+
         let configuration = try await fetchConfiguration()
         let signingAlgorithm = try mapAlgorithm(configuration.algorithm)
         let certificateChain = try parseCertificateChain(configuration.certificateChain)
+        let signingEndpoint = configuration.signingEndpoint
 
         // Use strong self capture to keep WebServiceSigner alive
         return try Signer(
             algorithm: signingAlgorithm,
             certificateChainPEM: certificateChain,
-            tsa: configuration.timestamp,
-            asyncSigner: { [self] data in
-                log.info("AsyncSigner called with data size: \(data.count)")
-                return try await self.signData(data, signing: configuration.signingEndpoint)
-            }
-        )
+            tsa: configuration.timestamp
+        ) { [self] data in
+            log.info("Signer called with data size: \(data.count)")
+            return try self.signData(data, signing: signingEndpoint)
+        }
     }
 
     private func mapAlgorithm(_ algorithmString: String) throws -> SigningAlgorithm {
@@ -158,7 +169,7 @@ public final class WebServiceSigner: Sendable {
         }
     }
 
-    private func signData(_ data: Data, signing: URL) async throws -> Data {
+    private func signData(_ data: Data, signing: URL) throws -> Data {
         log.info("Starting signData with URL: \(signing)")
         log.info("Data size to sign: \(data.count) bytes")
 
@@ -183,7 +194,7 @@ public final class WebServiceSigner: Sendable {
         log.info("Request body size: \(request.httpBody?.count ?? 0) bytes")
         log.info("Making POST request to: \(signing.absoluteString)")
 
-        let (responseData, response) = try await urlSession.data(for: request)
+        let (responseData, response) = try send(request)
         log.info("Received response")
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -210,6 +221,31 @@ public final class WebServiceSigner: Sendable {
 
         log.debug("Successfully decoded signature, size: \(signatureData.count) bytes")
         return signatureData
+    }
+
+    /// Sends `request` and blocks until the session delivers its answer. The session
+    /// delivers on its own delegate queue, so the wait needs no thread that the waiting
+    /// thread could be holding.
+    private func send(_ request: URLRequest) throws -> (Data, URLResponse) {
+        let semaphore = DispatchSemaphore(value: 0)
+        // The semaphore's signal/wait pair orders every access to `result`.
+        nonisolated(unsafe) var result: Result<(Data, URLResponse), Error>?
+        let task = urlSession.dataTask(with: request) { data, response, error in
+            if let error {
+                unsafe result = .failure(error)
+            } else if let response {
+                unsafe result = .success((data ?? Data(), response))
+            } else {
+                unsafe result = .failure(SignerError.invalidResponse)
+            }
+            semaphore.signal()
+        }
+        task.resume()
+        semaphore.wait()
+
+        // Unreachable: the semaphore is only signalled after `result` is set.
+        guard let result = unsafe result else { throw SignerError.invalidResponse }
+        return try result.get()
     }
 
     private func parseCertificateChain(_ base64Chain: String) throws -> String {
@@ -316,8 +352,25 @@ extension Signer {
     /// Creates a signer with an asynchronous signing closure.
     ///
     /// This initializer enables signing scenarios that require asynchronous operations,
-    /// such as network requests to remote signing services. The closure can perform
-    /// async/await operations and will be properly bridged to the synchronous C API.
+    /// such as network requests to remote signing services. Signing itself is synchronous,
+    /// so the thread that signs waits until the closure returns.
+    ///
+    /// The closure runs in a task of its own, at the priority of the code that signs. On
+    /// iOS 18, Mac Catalyst 18, macOS 15 and later that task runs on a dispatch queue of its
+    /// own, so any number of signings may be started from tasks at once. On earlier versions
+    /// it runs on the cooperative thread pool. There, a signing started from a task holds one
+    /// of the pool's threads while its closure needs another, so starting as many signings
+    /// from tasks at once as the device has cores stops them all. Start them from a dispatch
+    /// queue or a thread instead.
+    ///
+    /// The dispatch queue covers a closure that waits for a callback delivered on a queue of
+    /// its own. Two kinds of wait still need threads that blocked signings hold, so the limit
+    /// above applies to them on every version: waiting on a clock, for example with
+    /// `Task.sleep`, and waiting for work queued on `DispatchQueue.global()`, which on Apple
+    /// platforms does not run while the cooperative pool's threads are blocked.
+    ///
+    /// On any version, a closure that needs the main actor must not be signed from the main
+    /// thread, which is blocked until the closure returns.
     ///
     /// - Parameters:
     ///   - algorithm: The signing algorithm.
@@ -325,10 +378,8 @@ extension Signer {
     ///   - tsa: Optional URL of a timestamp authority.
     ///   - asyncSigner: An async closure that accepts data to sign and returns the signature.
     ///
-    /// - Throws: ``C2PAError`` if the signer cannot be created.
-    ///
-    /// - Note: This is used internally by ``WebServiceSigner`` but can be used for
-    ///   other custom async signing implementations.
+    /// - Throws: ``C2PAError`` if the certificate chain contains no certificate or the signer
+    ///   cannot be created.
     ///
     /// - SeeAlso: ``WebServiceSigner``
     public convenience init(
@@ -342,23 +393,88 @@ extension Signer {
             certificateChainPEM: certificateChainPEM,
             tsa: tsa
         ) { data in
-            let semaphore = DispatchSemaphore(value: 0)
-            // The semaphore's signal/wait pair orders every access to `result`.
-            nonisolated(unsafe) var result: Result<Data, Error>?
+            try AsyncSigningBridge.wait { try await asyncSigner(data) }
+        }
+    }
+}
 
-            Task.detached {
-                do {
-                    unsafe result = .success(try await asyncSigner(data))
-                } catch {
-                    unsafe result = .failure(error)
-                }
-                semaphore.signal()
+// MARK: - Async signing bridge
+
+/// Runs an async signer's closure for the native signing callback, which is synchronous and
+/// so has to block its thread until the closure finishes.
+///
+/// The blocked thread is often one of the cooperative pool's, because signing is usually
+/// started from a task. A task the closure ran in that needed the pool could then be left
+/// without a thread: with as many signings in flight as the pool has threads, every one of
+/// them would wait for good. Where the OS lets a task choose its executor, the closure's task
+/// runs on a serial queue of its own instead, so it never needs the pool. Earlier OS versions
+/// keep the default executor and that limit.
+///
+/// Two waits are not covered. `Task.sleep` hands its wake-up to the task's executor only
+/// when that executor can schedule timed work, and the protocol for that is not public in
+/// Swift 6.2, so the wake-up goes to the global executor, which needs a pool thread. And on
+/// Apple platforms, work queued on `DispatchQueue.global()` was seen not to run until blocked
+/// cooperative threads were released.
+enum AsyncSigningBridge {
+    /// Runs `operation` and blocks until it finishes, or until `limit` passes. Signing waits
+    /// without a limit; the tests set one so that a deadlock fails them instead of hanging.
+    static func wait<T: Sendable>(
+        limit: DispatchTime = .distantFuture, for operation: @escaping @Sendable () async throws -> T
+    ) throws -> T {
+        let semaphore = DispatchSemaphore(value: 0)
+        // The semaphore's signal/wait pair orders every access to `result`.
+        nonisolated(unsafe) var result: Result<T, Error>?
+        let run: @Sendable () async -> Void = {
+            do {
+                unsafe result = .success(try await operation())
+            } catch {
+                unsafe result = .failure(error)
             }
+            semaphore.signal()
+        }
 
-            semaphore.wait()
+        // At the caller's priority, so a user-initiated signing does not wait on work that
+        // runs below it.
+        let priority = Task.currentPriority
+        if #available(iOS 18, macOS 15, macCatalyst 18, tvOS 18, watchOS 11, visionOS 2, *) {
+            Task.detached(executorPreference: QueueTaskExecutor(priority: priority), priority: priority, operation: run)
+        } else {
+            Task.detached(priority: priority, operation: run)
+        }
 
-            guard let result = unsafe result else { throw C2PAError.asyncSigningFailed }
-            return try result.get()
+        guard semaphore.wait(timeout: limit) == .success, let result = unsafe result else {
+            throw C2PAError.asyncSigningFailed
+        }
+        return try result.get()
+    }
+}
+
+/// A task executor that runs its jobs on a serial dispatch queue of its own.
+///
+/// A serial queue always gets a thread from the system, whatever else is blocked, which is
+/// what the bridge needs.
+@available(iOS 18, macOS 15, macCatalyst 18, tvOS 18, watchOS 11, visionOS 2, *)
+private final class QueueTaskExecutor: TaskExecutor {
+    private let queue: DispatchQueue
+
+    init(priority: TaskPriority) {
+        queue = DispatchQueue(label: "org.contentauth.c2pa.async-signer", qos: Self.qos(for: priority))
+    }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async {
+            unsafe job.runSynchronously(on: self.asUnownedTaskExecutor())
+        }
+    }
+
+    /// The dispatch quality of service matching a task priority.
+    private static func qos(for priority: TaskPriority) -> DispatchQoS {
+        switch priority.rawValue {
+        case TaskPriority.userInitiated.rawValue...: .userInitiated
+        case TaskPriority.medium.rawValue...: .default
+        case TaskPriority.utility.rawValue...: .utility
+        default: .background
         }
     }
 }
