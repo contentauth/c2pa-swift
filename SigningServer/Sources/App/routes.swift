@@ -32,6 +32,11 @@ func routes(_ app: Application) throws {
     let certificateSigningController = CertificateSigningController()
     certificates.post("sign", use: certificateSigningController.signCSR)
 
+    // RFC 3161 time-stamp authority. Time-stamp clients send no credentials,
+    // so it is outside the bearer-token group.
+    let timeStampController = TimeStampController()
+    api.on(.POST, "timestamp", body: .collect(maxSize: "64kb"), use: timeStampController.timestamp)
+
     // C2PA endpoints with bearer auth protection
     let c2pa = api.grouped("c2pa")
         .grouped(BearerAuthMiddleware())

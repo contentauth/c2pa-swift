@@ -36,11 +36,14 @@ struct C2PAConfigurationController {
         }
 
         let signingURL = "\(serverURL)/api/v1/c2pa/sign"
-        req.logger.info("Configuration: serverURL=\(serverURL), signingURL=\(signingURL)")
+        // The server's own time-stamp authority, so signing through this
+        // configuration needs nothing outside the test setup.
+        let timestampURL = "\(serverURL)/api/v1/timestamp"
+        req.logger.info("Configuration: serverURL=\(serverURL), signingURL=\(signingURL), timestampURL=\(timestampURL)")
 
         return C2PAConfiguration(
             algorithm: "es256",
-            timestamp_url: "http://timestamp.digicert.com",
+            timestamp_url: timestampURL,
             signing_url: signingURL,
             certificate_chain: encodedCertChain
         )

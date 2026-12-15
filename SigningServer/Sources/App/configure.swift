@@ -17,6 +17,7 @@ public func configure(_ app: Application) async throws {
     app.routes.defaultMaxBodySize = "50mb"
     app.middleware.use(ErrorMiddleware.default(environment: app.environment))
     app.certificateService = CertificateSigningService()
+    app.timeStampAuthority = TimeStampAuthority(credential: try app.certificateService.issueTimeStampingCredential())
 
     try routes(app)
 }
@@ -29,5 +30,14 @@ extension Application {
     var certificateService: CertificateSigningService {
         get { self.storage[CertificateServiceKey.self]! }
         set { self.storage[CertificateServiceKey.self] = newValue }
+    }
+
+    struct TimeStampAuthorityKey: StorageKey {
+        typealias Value = TimeStampAuthority
+    }
+
+    var timeStampAuthority: TimeStampAuthority {
+        get { self.storage[TimeStampAuthorityKey.self]! }
+        set { self.storage[TimeStampAuthorityKey.self] = newValue }
     }
 }
