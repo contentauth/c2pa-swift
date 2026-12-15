@@ -53,6 +53,9 @@ jobs:
       - name: Test Release Tag Resolution
         run: bash .github/scripts/tests/c2pa-release-tags-test.sh
 
+      - name: Test Signing Server Start Recipe
+        run: bash .github/scripts/tests/signing-server-start-test.sh
+
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -186,10 +189,14 @@ jobs:
         if: matrix.platform == 'macos'
         run: make spm-build
 
+      # The server builds for the host, so its tests run on the macOS legs.
+      - name: Test Signing Server
+        if: matrix.platform == 'macos'
+        run: make signing-server-test
+
+      # Waits until the server answers, or fails with the end of its log.
       - name: Start Signing Server
-        run: |
-          make signing-server-start
-          sleep 5
+        run: make signing-server-start
 
       - name: Wait for Server to be Ready
         run: make signing-server-wait

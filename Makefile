@@ -1,7 +1,7 @@
 .PHONY: all clean library example-app publish coverage help \
         run-example-app signing-server-start signing-server-stop signing-server-status \
         tests-with-server workspace-build test-library test-library-macos lint signing-server-wait signing-server-verify \
-        test-summary coverage-lcov validate-version test-device device-setup signing-server-start-lan \
+        test-summary coverage-lcov validate-version test-device device-setup signing-server-start-lan signing-server-test \
         package-swift update-package-swift create-release-tag docs \
         use-dev-package use-release-package spm-build
 
@@ -17,6 +17,14 @@ MACOS_DESTINATION ?= platform=macOS
 LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null)
 MAC_HOST ?= $(shell scutil --get LocalHostName 2>/dev/null).local
 SIGNING_SERVER_WAIT_URL ?= http://127.0.0.1:8080
+
+# Where the signing server is built and run from, and where its output goes.
+SIGNING_SERVER_DIR ?= SigningServer
+SIGNING_SERVER_BIN ?= .build/debug/SigningServer
+SIGNING_SERVER_LOG ?= $(CURDIR)/signing-server.log
+# How long signing-server-start waits for the server to answer, in seconds. A
+# first build of its dependencies takes most of it.
+SIGNING_SERVER_START_TIMEOUT ?= 120
 
 # Unit-test invocations for macOS build unsigned, so CI runners without a Mac
 # Development certificate can still build and run the test bundles. A simulator
@@ -319,20 +327,41 @@ tests-with-server:
 	@$(STOP_SIGNING_SERVER_ON_EXIT); \
 	$(MAKE) signing-server-start signing-server-wait && $(MAKE) test-library
 
-# Start the signing server (setup is handled by Xcode scheme)
+# Start the signing server (setup is handled by Xcode scheme) and wait until it
+# answers. A server already on the port would be tested in its place, with
+# whatever code it was built from, so that is refused.
 signing-server-start:
+	@if curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/health; then \
+		echo "Something already answers at http://127.0.0.1:8080; run make signing-server-stop first"; \
+		exit 1; \
+	fi
 	@echo "Building and starting signing server..."
 	@xcodebuild -workspace C2PA.xcworkspace -scheme SigningServer -configuration Debug build
-	@cd SigningServer && SIGNING_SERVER_URL=http://127.0.0.1:8080 SIGNING_SERVER_TOKEN=test-bearer-token-12345 nohup .build/debug/SigningServer > ../signing-server.log 2>&1 &
-	@echo "Signing server started"
+	@cd "$(SIGNING_SERVER_DIR)" || exit 1; \
+	SIGNING_SERVER_URL=http://127.0.0.1:8080 SIGNING_SERVER_TOKEN=test-bearer-token-12345 nohup $(SIGNING_SERVER_BIN) > "$(SIGNING_SERVER_LOG)" 2>&1 &
+	@waited=0; \
+	until curl -sf --max-time 2 -o /dev/null http://127.0.0.1:8080/health; do \
+		if [ $$waited -ge $(SIGNING_SERVER_START_TIMEOUT) ]; then \
+			echo "The signing server did not answer within $(SIGNING_SERVER_START_TIMEOUT) seconds. The end of $(SIGNING_SERVER_LOG):"; \
+			tail -n 20 "$(SIGNING_SERVER_LOG)"; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+		waited=$$((waited + 1)); \
+	done
 	@echo "Server running at http://127.0.0.1:8080 with bearer token authentication"
+
+# Run the signing server's own tests
+signing-server-test:
+	swift test --package-path $(SIGNING_SERVER_DIR)
 
 # Start the signing server on the LAN, for a phone test run
 signing-server-start-lan:
 	@if [ -z "$(LAN_IP)" ]; then echo "No LAN address on en0; pass LAN_IP=<address>"; exit 1; fi
 	@echo "Building and starting signing server on $(LAN_IP)..."
 	@xcodebuild -workspace C2PA.xcworkspace -scheme SigningServer -configuration Debug build
-	@cd SigningServer && SIGNING_SERVER_HOST=$(LAN_IP) SIGNING_SERVER_URL=http://$(MAC_HOST):8080 SIGNING_SERVER_TOKEN=test-bearer-token-12345 nohup .build/debug/SigningServer > ../signing-server.log 2>&1 &
+	@cd "$(SIGNING_SERVER_DIR)" || exit 1; \
+	SIGNING_SERVER_HOST=$(LAN_IP) SIGNING_SERVER_URL=http://$(MAC_HOST):8080 SIGNING_SERVER_TOKEN=test-bearer-token-12345 nohup $(SIGNING_SERVER_BIN) > "$(SIGNING_SERVER_LOG)" 2>&1 &
 	@echo "Server running at http://$(MAC_HOST):8080 ($(LAN_IP)) with bearer token authentication"
 
 # Stop the signing server
@@ -517,7 +546,8 @@ help:
 	@echo "  make compute-checksum - Compute checksum for XCFramework"
 	@echo "  make package-swift - Package Swift sources"
 	@echo "  make update-package-swift - Update Package.swift for release"
-	@echo "  make signing-server-start - Start the signing server"
+	@echo "  make signing-server-start - Start the signing server and wait until it answers (SIGNING_SERVER_START_TIMEOUT, default 120 s)"
+	@echo "  make signing-server-test - Run the signing server's own tests"
 	@echo "  make signing-server-start-lan - Start the signing server on the LAN (phone runs)"
 	@echo "  make device-setup - Point device builds at this Mac's signing server"
 	@echo "  make signing-server-stop  - Stop the signing server"
