@@ -121,7 +121,8 @@ private final class CallRecorder: @unchecked Sendable {
         let signer = try Signer(
             certsPEM: Fixtures.certsPEM(), privateKeyPEM: Fixtures.privateKeyPEM(), algorithm: .es256,
             tsa: TestEnvironment.timestampAuthorityURL)
-        #expect(try signAndRead(signer).signatureInfo()["time"] != nil)
+        guard let store = try TestEnvironment.throughTimestampAuthority({ try signAndRead(signer) }) else { return }
+        #expect(try store.signatureInfo()["time"] != nil)
     }
 
     // MARK: - Callback signers
@@ -152,7 +153,10 @@ private final class CallRecorder: @unchecked Sendable {
         let text = try Fixtures.text("test_settings_with_cawg_signing.\(format)")
         let settings = try format == "toml" ? C2PASettings(toml: text) : C2PASettings(json: text)
         let builder = try Builder(context: C2PAContext(settings: settings), manifestJSON: cawgManifestJSON())
-        let labels = try Fixtures.signAndReadWithContextSigner(builder).assertionLabels()
+        let signed = try TestEnvironment.throughTimestampAuthority {
+            try Fixtures.signAndReadWithContextSigner(builder).assertionLabels()
+        }
+        guard let labels = signed else { return }
         #expect(labels.contains("cawg.identity"), "labels: \(labels)")
     }
 

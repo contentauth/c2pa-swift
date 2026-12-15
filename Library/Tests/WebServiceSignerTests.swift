@@ -222,8 +222,11 @@ private final class CallRecorder: @unchecked Sendable {
                 bearerToken: TestEnvironment.signingServerToken)
             let remote = try await signer.createSigner()
             #expect(try remote.reserveSize() > 0)
-            let store = try Fixtures.signAndRead(
-                Builder(manifestJSON: Fixtures.createdManifestJSON(claimGenerator: "webservice_test/1.0")), signer: remote)
+            let signed = try TestEnvironment.throughTimestampAuthority {
+                try Fixtures.signAndRead(
+                    Builder(manifestJSON: Fixtures.createdManifestJSON(claimGenerator: "webservice_test/1.0")), signer: remote)
+            }
+            guard let store = signed else { return }
             #expect(try store.assertionLabels().contains("c2pa.test"))
             #expect(store.validationState == "Valid", "validation status: \(store.validationCodes)")
         }

@@ -97,22 +97,30 @@ enum TestEnvironment {
             sourceLocation: sourceLocation)
     }
 
+    /// How long a server that is required gets to answer. On a run that starved the simulator,
+    /// ten-second attempts went unanswered for over a minute although the server was up, and
+    /// the probe failed the run.
+    static let signingServerPatience: Duration = .seconds(180)
+
     /// Repeats `probe` until the server answers, nothing is listening, or
     /// `patience` runs out, and returns the last result.
     ///
-    /// A parallel run on a simulator can keep one request waiting longer than
-    /// any single timeout worth having, so a server that is required gets more
-    /// than one attempt before the run is failed.
+    /// A parallel run on a simulator can keep one request waiting for most of a
+    /// minute. The first attempt waits ten seconds, which a healthy run never
+    /// needs. Each attempt after an unanswered one waits twice as long, up to a
+    /// minute, so a slow run gets its answer and a quick one is not held up.
     static func awaitSigningServer(
-        patience: Duration = .seconds(60),
+        patience: Duration = signingServerPatience,
         pause: Duration = .seconds(1),
-        probe: () async -> SigningServerProbe = { await probeSigningServer(timeout: 10) }
+        probe: (_ timeout: TimeInterval) async -> SigningServerProbe = { await probeSigningServer(timeout: $0) }
     ) async -> SigningServerProbe {
         let deadline = ContinuousClock.now + patience
+        var timeout: TimeInterval = 10
         while true {
-            let result = await probe()
+            let result = await probe(timeout)
             guard case .unanswered = result, ContinuousClock.now < deadline else { return result }
             guard (try? await Task.sleep(for: pause)) != nil else { return result }
+            timeout = min(timeout * 2, 60)
         }
     }
 
@@ -141,6 +149,35 @@ enum TestEnvironment {
     /// Whether the timestamp authority answered, asked once and shared by every
     /// test that signs through it.
     static let timestampAuthorityAnswers = Task { await probeTimestampAuthority(timeout: 10) }
+
+    /// Runs a step that signs through the public timestamp authority and returns what it
+    /// produced, or `nil` when the authority dropped the request.
+    ///
+    /// The authority answered when the run began, or the test would have been skipped. It also
+    /// drops single requests now and then, which no run controls. A failure that names it is
+    /// recorded as a known intermittent issue, so it shows in the results without failing the
+    /// test. Anything else the step throws, and any expectation that fails inside it, is a
+    /// failure as usual.
+    static func throughTimestampAuthority<T>(
+        sourceLocation: SourceLocation = #_sourceLocation, _ step: () throws -> T
+    ) throws -> T? {
+        var result: T?
+        try withKnownIssue(
+            "The public timestamp authority dropped a request", isIntermittent: true, sourceLocation: sourceLocation
+        ) {
+            result = try step()
+        } matching: { issue in
+            issue.error.map(namesTimestampAuthority) ?? false
+        }
+        return result
+    }
+
+    /// Whether an error is c2pa reporting that its request to the timestamp authority failed.
+    /// c2pa names the URL it could not reach in the message.
+    static func namesTimestampAuthority(_ error: any Error) -> Bool {
+        let host = timestampAuthorityURL.host ?? timestampAuthorityURL.absoluteString
+        return String(describing: error).contains(host)
+    }
 
     /// One timestamp query to the authority. True when it answers the way
     /// signing through it needs: an offline machine, a sandboxed runner and an

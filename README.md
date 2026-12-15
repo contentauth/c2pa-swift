@@ -135,7 +135,7 @@ every model against a copy of those schemas in `Library/Tests/Resources`.
 After changing `C2PA_VERSION`, regenerate the copy and run the tests:
 
 ```bash
-# Needs git, python3 and the Rust toolchain c2pa-rs asks for
+# Needs git, jq and the Rust toolchain c2pa-rs asks for
 make update-schemas
 
 make test-library
