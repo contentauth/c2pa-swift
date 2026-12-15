@@ -210,6 +210,60 @@ for name in ${NAMES}; do
         || fail "${name}.schema.json differs from the checked-in copy"
 done
 
+begin "a release candidate is accepted under either of its tags"
+git -C "${CHECKOUT}" -c tag.gpgsign=false tag c2pa-rc-v9.10.0-rc.1
+run v9.10.0-rc.1
+[ "${status}" -eq 0 ] || fail "under c2pa-rc-v9.10.0-rc.1, exit status ${status}: ${output}"
+git -C "${CHECKOUT}" tag -d c2pa-rc-v9.10.0-rc.1 > /dev/null
+git -C "${CHECKOUT}" -c tag.gpgsign=false tag c2pa-v9.10.0-rc.1
+run v9.10.0-rc.1
+[ "${status}" -eq 0 ] || fail "under c2pa-v9.10.0-rc.1, exit status ${status}: ${output}"
+git -C "${CHECKOUT}" tag -d c2pa-v9.10.0-rc.1 > /dev/null
+
+begin "a checkout at another release is refused"
+run v9.10.0-rc.2
+[ "${status}" -ne 0 ] || fail "exit status 0"
+case "${output}" in
+    *"is not at c2pa-rc-v9.10.0-rc.2 or c2pa-v9.10.0-rc.2"*) ;;
+    *) fail "output was: ${output}" ;;
+esac
+
+# clone <version> <url>: the script without a checkout, cloning from url.
+clone() {
+    rm -rf "${WORK:?}/home"
+    mkdir -p "${WORK}/home"
+    output="$(HOME="${WORK}/home" PATH="${WORK}/bin:${PATH}" EXPORTED="${WORK}/exported" C2PA_RS_URL="$2" \
+        C2PA_SCHEMA_VERSION="$1" C2PA_SCHEMA_OUTPUT_DIR="${WORK}/out" bash "${SCRIPT}" 2>&1)"
+    status=$?
+}
+
+begin "a release candidate is cloned from whichever of its tags exists"
+git -C "${CHECKOUT}" -c tag.gpgsign=false tag c2pa-v9.10.0-rc.1
+clone v9.10.0-rc.1 "file://${CHECKOUT}"
+[ "${status}" -eq 0 ] || fail "exit status ${status}: ${output}"
+case "${output}" in
+    *"Cloning c2pa-rs at c2pa-v9.10.0-rc.1"*) ;;
+    *) fail "output was: ${output}" ;;
+esac
+git -C "${CHECKOUT}" tag -d c2pa-v9.10.0-rc.1 > /dev/null
+
+begin "a release c2pa-rs has no tag for is named as such"
+clone v9.10.0-rc.2 "file://${CHECKOUT}"
+[ "${status}" -ne 0 ] || fail "exit status 0"
+case "${output}" in
+    *"c2pa-rs has none of these tags: c2pa-rc-v9.10.0-rc.2 c2pa-v9.10.0-rc.2"*) ;;
+    *) fail "output was: ${output}" ;;
+esac
+
+begin "a c2pa-rs that cannot be reached is reported as git reports it"
+clone v9.9.9 "file://${WORK}/no-such-repository"
+[ "${status}" -ne 0 ] || fail "exit status 0"
+case "${output}" in
+    *"none of these tags"*) fail "reported as a missing tag: ${output}" ;;
+    *"could not list the tags of file://${WORK}/no-such-repository"*) ;;
+    *) fail "output was: ${output}" ;;
+esac
+
 begin "a schema c2pa-rs did not export is an error"
 rm "${WORK}/exported/Reader.schema.json"
 run

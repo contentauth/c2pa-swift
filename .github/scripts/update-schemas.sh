@@ -11,6 +11,7 @@
 #   C2PA_RS_DIR             An existing c2pa-rs checkout to use instead of
 #                           cloning. It must already be at the tag for the
 #                           version being exported.
+#   C2PA_RS_URL             Clone c2pa-rs from here instead of GitHub.
 #   C2PA_SCHEMA_VERSION     Export this release (for example v0.92.3) instead
 #                           of the one C2PA_VERSION names.
 #   C2PA_SCHEMA_OUTPUT_DIR  Write the schemas here instead of over the copies
@@ -25,6 +26,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 XCCONFIG="${REPO_ROOT}/Configurations/Base.xcconfig"
 OUTPUT_DIR="${C2PA_SCHEMA_OUTPUT_DIR:-${REPO_ROOT}/Library/Tests/Resources}"
 SCHEMAS=(Builder ManifestDefinition Reader Settings)
+C2PA_RS_URL="${C2PA_RS_URL:-https://github.com/contentauth/c2pa-rs.git}"
 
 VERSION="${C2PA_SCHEMA_VERSION:-}"
 if [ -z "${VERSION}" ]; then
@@ -34,14 +36,18 @@ if [ -z "${VERSION}" ]; then
     echo "ERROR: C2PA_VERSION not found in ${XCCONFIG}" >&2
     exit 1
 fi
-TAG="c2pa-${VERSION}"
+# A release candidate may be tagged c2pa-rc-<version>, so there can be two tags
+# to look for.
+# shellcheck source=.github/scripts/c2pa-release-tags.sh
+. "${REPO_ROOT}/.github/scripts/c2pa-release-tags.sh"
+TAGS="$(c2pa_release_tags "${VERSION}")"
 mkdir -p "${OUTPUT_DIR}"
 
 if [ -n "${C2PA_RS_DIR:-}" ]; then
     CHECKOUT="${C2PA_RS_DIR}"
-    # The schemas are stamped with C2PA_VERSION, so they must come from it.
-    if ! git -C "${CHECKOUT}" tag --points-at HEAD | grep -qxF "${TAG}"; then
-        echo "ERROR: ${CHECKOUT} is not at ${TAG}" >&2
+    # The schemas are stamped with the version, so they must come from it.
+    if ! git -C "${CHECKOUT}" tag --points-at HEAD | grep -qxF "${TAGS}"; then
+        echo "ERROR: ${CHECKOUT} is not at $(printf '%s' "${TAGS}" | tr '\n' ' ' | sed 's/ / or /')" >&2
         exit 1
     fi
     echo "Using the c2pa-rs checkout at ${CHECKOUT}"
@@ -49,8 +55,25 @@ else
     WORK_DIR="$(mktemp -d)"
     trap 'rm -rf "${WORK_DIR}"' EXIT
     CHECKOUT="${WORK_DIR}/c2pa-rs"
+    # Ask which of the tags exists before cloning, so that failing to reach
+    # c2pa-rs is reported as git reports it rather than as a missing tag.
+    TAG=""
+    for tag in ${TAGS}; do
+        if ! found="$(git ls-remote --tags "${C2PA_RS_URL}" "refs/tags/${tag}")"; then
+            echo "ERROR: could not list the tags of ${C2PA_RS_URL}" >&2
+            exit 1
+        fi
+        if [ -n "${found}" ]; then
+            TAG="${tag}"
+            break
+        fi
+    done
+    if [ -z "${TAG}" ]; then
+        echo "ERROR: c2pa-rs has none of these tags: $(printf '%s' "${TAGS}" | tr '\n' ' ')" >&2
+        exit 1
+    fi
     echo "Cloning c2pa-rs at ${TAG}..."
-    git clone --quiet --depth 1 --branch "${TAG}" https://github.com/contentauth/c2pa-rs.git "${CHECKOUT}"
+    git clone --quiet --depth 1 --branch "${TAG}" "${C2PA_RS_URL}" "${CHECKOUT}"
 fi
 
 # What each exported schema goes through before it is written:

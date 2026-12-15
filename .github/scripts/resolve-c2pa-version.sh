@@ -9,7 +9,8 @@
 #
 # Exit codes:
 #   0  resolved; a v-prefixed version (e.g. v0.91.0-rc.2) on stdout -- built
-#      from the matching c2pa-v* tag, not printed verbatim as its suffix
+#      from the matching c2pa-v* or c2pa-rc-v* tag, not printed verbatim as
+#      its suffix. c2pa-release-tags.sh turns it back into the tags to try.
 #   3  nothing to track -- the idle-train no-op; stdout empty
 #   1  usage or input error
 
@@ -68,15 +69,23 @@ if ! printf '%s' "$raw_input" | jq -e 'type == "array"' >/dev/null 2>&1; then
   exit 1
 fi
 
-# Consider only the c2pa-v* tag family. Per c2pa-rs docs/release-process.md it
-# is library-release.yml, triggered on c2pa-v* tags, that builds the Apple
-# binaries our Xcode build phase downloads -- so this tag family, and not
-# c2pa-c-ffi-v*, is the authoritative "do binaries exist" signal.
+# Consider only the c2pa-v* and c2pa-rc-v* tag families. Per c2pa-rs
+# docs/release-process.md it is library-release.yml, triggered on those tags,
+# that builds the Apple binaries our Xcode build phase downloads -- so these
+# families, and not c2pa-c-ffi-v*, are the authoritative "do binaries exist"
+# signal.
+#
+# c2pa-rc-v* is where c2pa-rs tags the release candidates of a breaking train.
+# Candidates of earlier trains are under c2pa-v*, so both are read; a candidate
+# tagged in both counts once. A c2pa-rc-v* tag counts only with an -rc.
+# version: c2pa-release-tags.sh maps any other version to c2pa-v* alone, so a
+# stable-looking version under c2pa-rc-v* could never be found again.
 #
 # Selection is by tag SHAPE rather than the .prerelease flag, so a mis-flagged
 # upstream release cannot put a release candidate on the stable branch.
 # Drafts are excluded: they carry no downloadable assets.
-tags="$(printf '%s' "$raw_input" | jq -r '.[] | select(.draft != true) | .tag_name' | sed -n 's/^c2pa-v//p')"
+tags="$(printf '%s' "$raw_input" | jq -r '.[] | select(.draft != true) | .tag_name' \
+  | sed -n -e 's/^c2pa-v//p' -e 's/^c2pa-rc-v\(.*-rc\..*\)$/\1/p' | sort -u)"
 
 case "$mode" in
   stable) pattern='^[0-9]+\.[0-9]+\.[0-9]+$' ;;
