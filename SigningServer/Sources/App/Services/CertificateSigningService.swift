@@ -138,4 +138,46 @@ final class CertificateSigningService: Sendable {
             serial_number: String(describing: certificate.serialNumber)
         )
     }
+
+    /// A new key and a certificate for it, issued by the test intermediate CA,
+    /// for the server's RFC 3161 time-stamp authority. The certificate's only
+    /// extended key usage is `id-kp-timeStamping`, marked critical as RFC 3161
+    /// requires. No trust list includes the test CA.
+    func issueTimeStampingCredential() throws -> TimeStampingCredential {
+        let privateKey = P256.Signing.PrivateKey()
+        let publicKey = Certificate.PublicKey(privateKey.publicKey)
+        let subject = try DistinguishedName {
+            CommonName("C2PA Test Time-Stamping Authority")
+            OrganizationName("C2PA Signing Server")
+            OrganizationalUnitName("Time-Stamping")
+            CountryName("US")
+        }
+        guard let issuerKeyIdentifier = try intermediateCA.extensions.subjectKeyIdentifier?.keyIdentifier else {
+            throw Abort(.internalServerError, reason: "The intermediate CA has no subject key identifier")
+        }
+
+        let extensions = try Certificate.Extensions {
+            BasicConstraints.notCertificateAuthority
+            KeyUsage(digitalSignature: true)
+            Critical(try ExtendedKeyUsage([.timeStamping]))
+            SubjectKeyIdentifier(hash: publicKey)
+            AuthorityKeyIdentifier(keyIdentifier: issuerKeyIdentifier)
+        }
+
+        let certificate = try Certificate(
+            version: .v3,
+            serialNumber: Certificate.SerialNumber(),
+            publicKey: publicKey,
+            notValidBefore: Date().addingTimeInterval(-5 * 60),
+            notValidAfter: Date().addingTimeInterval(365 * 24 * 60 * 60),
+            issuer: intermediateCA.subject,
+            subject: subject,
+            signatureAlgorithm: .ecdsaWithSHA256,
+            extensions: extensions,
+            issuerPrivateKey: Certificate.PrivateKey(intermediateCAPrivateKey)
+        )
+
+        return TimeStampingCredential(
+            certificate: certificate, privateKey: privateKey, chain: [certificate, intermediateCA, rootCA])
+    }
 }

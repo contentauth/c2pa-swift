@@ -142,9 +142,18 @@ enum TestEnvironment {
         }
     }
 
-    /// The public timestamp authority the TSA tests sign through. The CAWG
-    /// settings fixtures and the signing server's configuration name it too.
+    /// The public timestamp authority. One test signs through it, so the path
+    /// through a real authority stays covered; the others use the signing
+    /// server's own. The CAWG settings fixtures name it too.
     static let timestampAuthorityURL = URL(string: "http://timestamp.digicert.com")!
+
+    /// The signing server's RFC 3161 timestamp authority, which answers
+    /// whenever the server does. No trust list includes its certificate, so
+    /// c2pa reports its tokens as untrusted, informationally, and still
+    /// reports their time.
+    static var localTimestampAuthorityURL: URL {
+        signingServerURL.appendingPathComponent("api/v1/timestamp")
+    }
 
     /// Whether the timestamp authority answered, asked once and shared by every
     /// test that signs through it.

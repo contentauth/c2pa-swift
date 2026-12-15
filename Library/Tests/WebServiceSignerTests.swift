@@ -229,20 +229,18 @@ private final class CallRecorder: @unchecked Sendable {
     @Suite(.requiresSigningServer) struct WithServer {
 
         /// Configuration, remote signing and read-back through the signing
-        /// server, whose configuration names the timestamp authority.
-        @Test(.requiresTimestampAuthority) func webServiceSignerWithLocalServer() async throws {
+        /// server, whose configuration names its own timestamp authority.
+        @Test func webServiceSignerWithLocalServer() async throws {
             try await TestEnvironment.requireSigningServer()
             let signer = WebServiceSigner(
                 configurationEndpoint: TestEnvironment.signingServerURL.appendingPathComponent("api/v1/c2pa/configuration"),
                 bearerToken: TestEnvironment.signingServerToken)
             let remote = try await signer.createSigner()
             #expect(try remote.reserveSize() > 0)
-            let signed = try TestEnvironment.throughTimestampAuthority {
-                try Fixtures.signAndRead(
-                    Builder(manifestJSON: Fixtures.createdManifestJSON(claimGenerator: "webservice_test/1.0")), signer: remote)
-            }
-            guard let store = signed else { return }
+            let store = try Fixtures.signAndRead(
+                Builder(manifestJSON: Fixtures.createdManifestJSON(claimGenerator: "webservice_test/1.0")), signer: remote)
             #expect(try store.assertionLabels().contains("c2pa.test"))
+            #expect(try store.signatureInfo()["time"] != nil)
             #expect(store.validationState == "Valid", "validation status: \(store.validationCodes)")
         }
     }

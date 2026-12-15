@@ -67,16 +67,17 @@ private final class CallRecorder: @unchecked Sendable {
         #expect(try store.signatureInfo()["alg"] as? String == "Es256")
     }
 
-    @Test(.requiresTimestampAuthority) func signerFromSignerInfoWithTSA() throws {
+    /// Through the signing server's timestamp authority.
+    @Test(.requiresSigningServer) func signerFromSignerInfoWithTSA() async throws {
+        try await TestEnvironment.requireSigningServer()
         let base = try Fixtures.signerInfo()
         let info = SignerInfo(
             algorithm: base.algorithm, certificatePEM: base.certificatePEM, privateKeyPEM: base.privateKeyPEM,
-            tsa: TestEnvironment.timestampAuthorityURL)
-        let signed = try TestEnvironment.throughTimestampAuthority {
-            try Fixtures.signAndRead(Builder(manifestJSON: Fixtures.createdManifestJSON()), signer: Signer(info: info))
-        }
-        guard let store = signed else { return }
+            tsa: TestEnvironment.localTimestampAuthorityURL)
+        let store = try Fixtures.signAndRead(
+            Builder(manifestJSON: Fixtures.createdManifestJSON()), signer: Signer(info: info))
         #expect(try store.signatureInfo()["time"] != nil)
+        #expect(store.validationState == "Valid", "validation status: \(store.validationCodes)")
     }
 
     // MARK: - Callbacks

@@ -116,7 +116,9 @@ private final class CallRecorder: @unchecked Sendable {
     }
 
     /// A timestamp authority countersigns the claim, which the read-back
-    /// reports as the signature's time.
+    /// reports as the signature's time. This is the one test that signs
+    /// through the public authority, so the path through a real one stays
+    /// covered; the others use the signing server's.
     @Test(.requiresTimestampAuthority) func signerWithTimestampAuthority() throws {
         let signer = try Signer(
             certsPEM: Fixtures.certsPEM(), privateKeyPEM: Fixtures.privateKeyPEM(), algorithm: .es256,
@@ -147,16 +149,21 @@ private final class CallRecorder: @unchecked Sendable {
 
     /// The CAWG settings fixtures configure a signer and a CAWG X.509 signer on
     /// top of it, so a context built from them signs and adds the identity
-    /// assertion. Both signers name the timestamp authority.
-    @Test(.requiresTimestampAuthority, arguments: ["toml", "json"])
-    func settingsSignerSignsThroughContext(format: String) throws {
-        let text = try Fixtures.text("test_settings_with_cawg_signing.\(format)")
+    /// assertion. Both signers name the public timestamp authority, which the
+    /// test swaps for the signing server's.
+    @Test(.requiresSigningServer, arguments: ["toml", "json"])
+    func settingsSignerSignsThroughContext(format: String) async throws {
+        try await TestEnvironment.requireSigningServer()
+        let fixture = try Fixtures.text("test_settings_with_cawg_signing.\(format)")
+        let publicAuthority = TestEnvironment.timestampAuthorityURL.absoluteString
+        // Checked, so a fixture that stops naming it cannot quietly leave the
+        // signers without a timestamp authority.
+        #expect(fixture.components(separatedBy: publicAuthority).count == 3, "both signers name \(publicAuthority)")
+        let text = fixture.replacingOccurrences(
+            of: publicAuthority, with: TestEnvironment.localTimestampAuthorityURL.absoluteString)
         let settings = try format == "toml" ? C2PASettings(toml: text) : C2PASettings(json: text)
         let builder = try Builder(context: C2PAContext(settings: settings), manifestJSON: cawgManifestJSON())
-        let signed = try TestEnvironment.throughTimestampAuthority {
-            try Fixtures.signAndReadWithContextSigner(builder).assertionLabels()
-        }
-        guard let labels = signed else { return }
+        let labels = try Fixtures.signAndReadWithContextSigner(builder).assertionLabels()
         #expect(labels.contains("cawg.identity"), "labels: \(labels)")
     }
 

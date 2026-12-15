@@ -21,7 +21,8 @@ let package = Package(
         .executable(name: "SigningServer", targets: ["SigningServer"])
     ],
     dependencies: [
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.89.0"),
+        // 4.110.0 is the first release with VaporTesting, which the tests use.
+        .package(url: "https://github.com/vapor/vapor.git", from: "4.110.0"),
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.19.4"),
         .package(url: "https://github.com/apple/swift-asn1.git", from: "1.7.1"),
         // 4.5.1 is the lowest version outside the CVE-2026-43823 range (>= 3.2.0, <= 4.5.0).
@@ -46,6 +47,14 @@ let package = Package(
             resources: [
                 .copy("Resources")
             ]
+        ),
+        .testTarget(
+            name: "AppTests",
+            dependencies: [
+                .target(name: "App"),
+                .product(name: "VaporTesting", package: "vapor")
+            ],
+            path: "Tests/AppTests"
         )
     ]
 )
