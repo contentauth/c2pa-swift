@@ -79,6 +79,42 @@ public final class C2PASettings {
         unsafe self.ptr = try unsafe Self.makeHandle(from: json, format: "json")
     }
 
+    /// Creates settings whose `builder.created_assertion_labels` is exactly `labels`.
+    ///
+    /// An assertion whose base label is in `labels` is created and any other is gathered,
+    /// apart from those the builder always marks as created: the hard binding, the claim
+    /// thumbnail, the actions assertion holding the `c2pa.created` or `c2pa.opened` action
+    /// and a `parentOf` ingredient. The list replaces
+    /// ``Builder/defaultCreatedAssertionLabels`` rather than adding to them; to keep them,
+    /// use ``init(additionalCreatedAssertionLabels:)``.
+    ///
+    /// - Parameter labels: The full set of created-assertion labels.
+    /// - Throws: ``C2PAError`` if the settings cannot be applied.
+    ///
+    /// - SeeAlso: ``Builder/defaultCreatedAssertionLabels``,
+    ///   ``init(additionalCreatedAssertionLabels:)``
+    public convenience init(createdAssertionLabels labels: [String]) throws {
+        try self.init(
+            definition: C2PASettingsDefinition(
+                version: 1,
+                builder: BuilderSettingsDefinition(createdAssertionLabels: labels)))
+    }
+
+    /// Creates settings that mark ``Builder/defaultCreatedAssertionLabels`` plus
+    /// `additionalLabels` as created, the common "add my own created assertions" case.
+    ///
+    /// Labels already in the defaults are not repeated; the defaults come first.
+    ///
+    /// - Parameter additionalLabels: Extra created-assertion labels to add to the defaults.
+    /// - Throws: ``C2PAError`` if the settings cannot be applied.
+    ///
+    /// - SeeAlso: ``Builder/defaultCreatedAssertionLabels``, ``init(createdAssertionLabels:)``
+    public convenience init(additionalCreatedAssertionLabels additionalLabels: [String]) throws {
+        let defaults = Builder.defaultCreatedAssertionLabels
+        let extras = additionalLabels.filter { !defaults.contains($0) }
+        try self.init(createdAssertionLabels: defaults + extras)
+    }
+
     // No type-specific c2pa_settings_free exists; c2pa_free is the documented
     // general-purpose free and returns an int we intentionally discard.
     deinit { _ = unsafe c2pa_free(ptr) }
