@@ -477,6 +477,68 @@ import Testing
         }
     }
 
+    // MARK: - Created-assertion labels
+
+    // The manifest's c2pa.test assertion is named by no default, and a
+    // componentOf ingredient is classified through the list, so between them
+    // they tell the defaults, an added label and a replaced list apart.
+
+    /// The signers the classification is checked with: what the settings decide
+    /// must not depend on how the claim is signed.
+    enum SignerKind: CaseIterable, Sendable {
+        case local, callback
+
+        func make() throws -> Signer {
+            switch self {
+            case .local: try Fixtures.signer()
+            case .callback: try Fixtures.callbackSigner()
+            }
+        }
+    }
+
+    private func claimAssertions(_ settings: C2PASettings, signer: SignerKind = .local) throws -> ClaimAssertions {
+        let builder = try Builder(context: C2PAContext(settings: settings), manifestJSON: Fixtures.createdManifestJSON())
+        try builder.addIngredient(
+            json: #"{"title": "pexels.jpg", "relationship": "componentOf"}"#,
+            format: "image/jpeg",
+            from: Fixtures.stream(Fixtures.pexelsJPEG))
+        return try Fixtures.signAndReadClaimAssertions(builder, signer: signer.make())
+    }
+
+    /// With no list, the ingredient and c2pa.test are gathered. Were either
+    /// created here, the tests below would prove nothing about the settings.
+    @Test func unsetCreatedAssertionLabelsGatherIngredientAndCustomAssertion() throws {
+        let claim = try claimAssertions(C2PASettings(json: #"{"version": 1}"#))
+        #expect(claim.gathered.contains("c2pa.test"), "gathered: \(claim.gathered)")
+        #expect(ClaimAssertions.hasIngredient(claim.gathered), "gathered: \(claim.gathered)")
+        #expect(claim.created.contains("c2pa.actions.v2"), "created: \(claim.created)")
+    }
+
+    /// The defaults make the ingredient created, and the added label c2pa.test.
+    /// c2pa.actions is already a default and must not break the list.
+    @Test(arguments: SignerKind.allCases)
+    func additionalCreatedAssertionLabelsKeepTheDefaults(signer: SignerKind) throws {
+        let settings = try C2PASettings(additionalCreatedAssertionLabels: ["c2pa.test", "c2pa.actions"])
+        let claim = try claimAssertions(settings, signer: signer)
+        #expect(claim.created.contains("c2pa.test"), "created: \(claim.created)")
+        #expect(ClaimAssertions.hasIngredient(claim.created), "created: \(claim.created)")
+    }
+
+    /// A list given whole replaces the defaults: the ingredient goes back to
+    /// gathered while c2pa.test is created.
+    @Test func createdAssertionLabelsReplaceTheDefaults() throws {
+        let claim = try claimAssertions(C2PASettings(createdAssertionLabels: ["c2pa.test"]))
+        #expect(claim.created.contains("c2pa.test"), "created: \(claim.created)")
+        #expect(ClaimAssertions.hasIngredient(claim.gathered), "gathered: \(claim.gathered)")
+    }
+
+    /// The defaults alone create the ingredient and leave c2pa.test gathered.
+    @Test func defaultCreatedAssertionLabelsCreateTheIngredient() throws {
+        let claim = try claimAssertions(C2PASettings(createdAssertionLabels: Builder.defaultCreatedAssertionLabels))
+        #expect(ClaimAssertions.hasIngredient(claim.created), "created: \(claim.created)")
+        #expect(claim.gathered.contains("c2pa.test"), "gathered: \(claim.gathered)")
+    }
+
     // MARK: - New keys reach the C layer
 
     /// A definition with every modelled key set to a value c2pa-rs accepts.

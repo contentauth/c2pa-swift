@@ -19,7 +19,8 @@ import Foundation
 /// including assertions about the content, its provenance, and ingredients used.
 ///
 /// Whether an assertion is treated as "created" or "gathered" is determined by the
-/// `created_assertions` setting in ``C2PASettings``, not by placement in a separate list.
+/// `builder.created_assertion_labels` setting in ``C2PASettings``, not by placement in a
+/// separate list. See ``Builder/defaultCreatedAssertionLabels``.
 ///
 /// ## Example
 ///
