@@ -1,0 +1,54 @@
+name: Preflight c2pa-rs 0.93
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/preflight-c2pa-0.93.yml
+      - .github/scripts/preflight-c2pa-0.93.sh
+      - Library/**
+      - TestShared/**
+      - Configurations/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/checkout@v5
+        with:
+          repository: contentauth/c2pa-rs
+          ref: 29acc00234e300d548d87a2bd9405879ea80137d
+          path: upstream
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream
+          key: swift-preflight-0.93
+
+      - name: Build native archives and test Swift
+        id: preflight
+        run: bash .github/scripts/preflight-c2pa-0.93.sh "$GITHUB_WORKSPACE/upstream"
+
+      - name: Upload native preflight results
+        if: always() && steps.preflight.outputs.results != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: c2pa-0.93-macos-tests
+          path: |
+            ${{ steps.preflight.outputs.results }}/TestResults.xcresult
+            ${{ steps.preflight.outputs.results }}/summary.json
+            ${{ steps.preflight.outputs.results }}/Cargo.lock
+          if-no-files-found: warn
