@@ -23,6 +23,83 @@ private func assertTestResult(_ result: TestResult, file: StaticString = #file, 
     XCTAssertTrue(result.passed, result.message, file: file, line: line)
 }
 
+// MARK: - Native Preflight Tests
+
+final class NativePreflightTests: XCTestCase {
+    func testNativeVersion() throws {
+        guard let expected = ProcessInfo.processInfo.environment["C2PA_EXPECTED_VERSION"] else {
+            throw XCTSkip("Pinned native version is only required by the source-build preflight")
+        }
+
+        XCTAssertEqual(C2PA.version, expected)
+    }
+
+    func testOfflineSignReadRoundTrip() throws {
+        let image = try XCTUnwrap(TestUtilities.loadPexelsTestImage())
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "native-preflight-\(UUID().uuidString).jpg"
+        )
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let settings = try C2PASettings(
+            json: """
+                {"version":1,"verify":{"remote_manifest_fetch":false,"ocsp_fetch":false}}
+                """
+        )
+        let context = try C2PAContext(
+            settings: settings,
+            httpResolver: { request in
+                throw C2PAError.api("Unexpected network request during offline preflight: \(request.url)")
+            }
+        )
+        let builder = try Builder(
+            context: context,
+            manifestJSON: """
+                {"claim_generator":"swift-preflight/1.0","title":"Native preflight"}
+                """
+        )
+
+        try builder.setIntent(.create(.digitalCapture))
+
+        let signer = try Signer(
+            certsPEM: TestUtilities.testCertsPEM,
+            privateKeyPEM: TestUtilities.testPrivateKeyPEM,
+            algorithm: .es256,
+            tsa: nil
+        )
+        let manifest = try builder.sign(
+            format: "image/jpeg",
+            source: Stream(data: image),
+            destination: Stream(writeTo: destination),
+            signer: signer
+        )
+
+        XCTAssertFalse(manifest.isEmpty)
+
+        let reader = try Reader(
+            context: context,
+            format: "image/jpeg",
+            stream: Stream(readFrom: destination)
+        )
+        let json = try JSONSerialization.jsonObject(with: Data(reader.json().utf8))
+        let store = try XCTUnwrap(json as? [String: Any])
+        let active = try XCTUnwrap(store["active_manifest"] as? String)
+        let manifests = try XCTUnwrap(store["manifests"] as? [String: [String: Any]])
+        let signedManifest = try XCTUnwrap(manifests[active])
+
+        XCTAssertEqual(signedManifest["title"] as? String, "Native preflight")
+        XCTAssertNotNil(signedManifest["signature_info"])
+
+        let results = try XCTUnwrap(store["validation_results"] as? [String: Any])
+        let activeResults = try XCTUnwrap(results["activeManifest"] as? [String: Any])
+        let success = try XCTUnwrap(activeResults["success"] as? [[String: Any]])
+        let codes = success.compactMap { $0["code"] as? String }
+
+        XCTAssertTrue(codes.contains("claimSignature.validated"), "\(codes)")
+        XCTAssertTrue(codes.contains("assertion.dataHash.match"), "\(codes)")
+    }
+}
+
 // MARK: - Stream Tests
 
 final class StreamTests: XCTestCase {

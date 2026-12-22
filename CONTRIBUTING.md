@@ -54,6 +54,33 @@ for more information on sending pull requests.
 Code submissions will need to pass all automated tests in place at the time of submission.
 These include such things as Rust code format, Clippy/lint checks, and unit test coverage.
 
+### Preflighting c2pa-rs 0.93
+
+The pinned preflight builds the actual C FFI from
+`29acc00234e300d548d87a2bd9405879ea80137d` (`0.93.0-dev`), then compiles the
+Swift bindings and runs offline native-version and sign/read integration tests:
+
+```sh
+git clone https://github.com/contentauth/c2pa-rs.git /tmp/c2pa-rs-0.93
+git -C /tmp/c2pa-rs-0.93 checkout 29acc00234e300d548d87a2bd9405879ea80137d
+bash .github/scripts/preflight-c2pa-0.93.sh /tmp/c2pa-rs-0.93
+```
+
+Run on macOS with Rust, jq, and Xcode supporting Swift 6.3. The script requires a
+clean upstream checkout at that exact revision. It uses upstream's release
+features and archive layout for both macOS architectures, a fresh Xcode build
+directory, and a runtime version assertion to reject an older loaded library.
+Both tests must pass without skips. The printed temporary directory retains the
+build and test results, including the resolved `Cargo.lock` (upstream does not
+check one in).
+
+This does not change `Package.swift`, use its released binary, or validate the
+published Swift package. It also does not exercise iOS devices/simulators,
+Catalyst, Intel execution, hardware signers, remote signing, or timestamp
+services. Before release, run the existing seven-target main tracker against the
+same revision and complete those platform/service checks. Only update the
+release pin and SwiftPM binary URL/checksum once real release artifacts exist.
+
 We encourage you to raise an issue in GitHub before starting work on a major addition to the crate.
 This will give us an opportunity to discuss API design and avoid duplicate efforts.
 
